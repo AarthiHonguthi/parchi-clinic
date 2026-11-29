@@ -1,7 +1,8 @@
 """Patient messages. Built only from approved fields with a fixed template, never free LLM text.
 
-Every outgoing message also gets an outbox row (deduped by key). Without a WhatsApp token the
-in-app Patient Phone screen is the delivery channel.
+Every outgoing message also gets an outbox row (deduped by key). With WA_TOKEN and
+WA_PHONE_NUMBER_ID set, the worker sends it over WhatsApp; without them the in-app Patient
+Phone screen is the delivery channel.
 """
 
 import json
@@ -59,17 +60,62 @@ def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
         "Aapki dawai, packet number ke saath",
         {"items": photos},
     )
+    payload = outbox_payload(visit["id"], greeting, voice_text, items)
     conn.execute(
         """INSERT OR IGNORE INTO outbox (clinic_id, kind, to_phone, payload, status, dedupe_key)
            VALUES (?, 'rx_voice_note', ?, ?, ?, ?)""",
         (
             C,
             p["phone"],
-            json.dumps({"visit_id": visit["id"]}),
-            "sent" if config.env("WA_TOKEN") else "in_app",
+            json.dumps(payload, ensure_ascii=False),
+            # The worker sends 'pending' rows over WhatsApp. Without keys the /phone demo shows it.
+            "pending" if config.key_status()["whatsapp"] else "in_app",
             f"rx-{visit['id']}",
         ),
     )
+
+
+def medicine_line(item: dict) -> str:
+    """One line of the WhatsApp medicine list: packet number, brand, dose."""
+    dose = ", ".join(
+        str(x)
+        for x in (item.get("dose"), item.get("timing"), item.get("days") and f"{item['days']} din")
+        if x
+    )
+    line = f"Packet {item.get('packet_no') or '-'}: {item['brand']}"
+    return f"{line} ({dose})" if dose else line
+
+
+def outbox_payload(visit_id: int, greeting: str, voice_text: str, items: list[dict]) -> dict:
+    """Everything the worker needs, so it never reads other modules' tables."""
+    lines = [medicine_line(i) for i in items]
+    return {
+        "visit_id": visit_id,
+        "greeting": greeting,
+        "voice_text": voice_text,
+        "language": "hi-IN",
+        "medicines": lines,
+        "medicines_text": "\n".join(["Aapki dawai, packet number ke saath:", *lines]),
+    }
+
+
+def outbox_status(conn: sqlite3.Connection, visit_id: int) -> dict:
+    """How the patient's messages for this visit are going: in_app, pending, sent or failed."""
+    row = conn.execute(
+        "SELECT status, tries, payload FROM outbox WHERE clinic_id = ? AND dedupe_key = ?",
+        (C, f"rx-{visit_id}"),
+    ).fetchone()
+    if not row:
+        return {"visit_id": visit_id, "status": None}
+    payload = json.loads(row["payload"])
+    return {
+        "visit_id": visit_id,
+        "status": row["status"],
+        "channel": "in_app" if row["status"] == "in_app" else "whatsapp",
+        "tries": row["tries"],
+        "voice_sent_as": payload.get("voice_sent_as"),
+        "error": payload.get("error"),
+    }
 
 
 def patients(conn: sqlite3.Connection) -> list[dict]:
@@ -122,8 +168,9 @@ def notify(
             C,
             kind,
             phone["phone"],
-            json.dumps({"visit_id": visit_id, **payload}, ensure_ascii=False),
-            "sent" if config.env("WA_TOKEN") else "in_app",
+            # "text" is what the WhatsApp worker sends; without WhatsApp, /phone shows it.
+            json.dumps({"visit_id": visit_id, "text": text, **payload}, ensure_ascii=False),
+            "pending" if config.key_status()["whatsapp"] else "in_app",
             dedupe_key,
         ),
     )

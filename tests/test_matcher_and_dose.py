@@ -119,3 +119,55 @@ def test_rule_parser_on_a_visit():
 def test_unclear_lines_are_ignored():
     d = rules.extract([{"speaker": "Doctor", "text": "Dolo 650 paanch din", "unclear": True}], m)
     assert d.items == []
+
+
+def test_each_medicine_reads_only_its_own_words():
+    """Live bug: the model gave Azithral the Dolo dose when both were in one sentence."""
+    from app.modules.extraction.service import _own_words
+
+    text = "Dolo 650 subah shaam khane ke baad paanch din, Azitral 500 ek subah teen din"
+    said, shared = _own_words(text, "Azitral", m)
+    assert shared is True
+    assert dose.parse(said) == dose.Dose("1-0-0", None, 3)
+    said, _ = _own_words(text, "Dolo", m)
+    assert dose.parse(said) == dose.Dose("1-0-1", "after food", 5)
+
+
+def test_single_medicine_line_is_not_shared():
+    from app.modules.extraction.service import _own_words
+
+    _, shared = _own_words("Dolo 650 do baar", "Dolo", m)
+    assert shared is False
+
+
+def test_devanagari_from_browser_speech():
+    """Chrome's Hindi recognition returns Devanagari; it must still match and parse."""
+    from app.modules.shelf.translit import to_latin
+
+    line = to_latin("डोलो छः सौ पचास सुबह शाम खाने के बाद पाँच दिन, अजित्रल पाँच सौ एक सुबह तीन दिन")
+    d = rules.extract([{"speaker": "Doctor", "text": line}], m)
+    got = [(match(i.heard, SHELF).brand, i.dose, i.timing, i.days) for i in d.items]
+    assert got == [("Dolo 650", "1-0-1", "after food", 5), ("Azithral 500", "1-0-0", None, 3)]
+
+
+@pytest.mark.parametrize(
+    ("text", "previous", "who"),
+    [
+        ("Haan bataiye, kya hua?", None, "Doctor"),
+        ("Doctor sahab, do din se bukhar hai, gale mein dard hai", "Doctor", "Patient"),
+        ("Main Combiflam le raha tha", "Patient", "Patient"),
+        ("Dolo 650 subah shaam khane ke baad paanch din", "Patient", "Doctor"),
+        ("Achha", "Doctor", "Patient"),
+    ],
+)
+def test_speaker_is_guessed_from_words(text, previous, who):
+    assert rules.guess_speaker(text, previous, m) == who
+
+
+def test_auto_label_through_api(client):
+    r = client.post("/api/patients/register", json={"phone": "9876500002"}).json()
+    vid = client.post(f"/api/patients/{r['patient']['id']}/queue").json()["id"]
+    client.post(f"/api/visits/{vid}/start")
+    client.post(f"/api/visits/{vid}/lines", json={"text": "Doctor sahab mujhe bukhar hai"})
+    out = client.post(f"/api/visits/{vid}/lines", json={"text": "Dolo 650 do baar paanch din"})
+    assert [ln["speaker"] for ln in out.json()["lines"]] == ["Patient", "Doctor"]

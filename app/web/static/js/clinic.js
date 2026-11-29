@@ -12,7 +12,7 @@ const ROLES = {
     title: "Compounder", tint: "t-blue", icon: "userPlus", blurb: "Front desk: registers patients and asks for consent.",
     nav: [["dashboard", "Dashboard", "home"], ["register", "Register patient", "userPlus"], ["followups", "Follow-ups", "calendar"],
       ["referrals", "Referrals", "send"], ["patients", "Patients", "users"]],
-    voice: ["Say the patient's phone number", "register"],
+    voice: null, // the compounder types; voice is for the doctor and pharmacist
   },
   doctor: {
     title: "Doctor", tint: "t-brand", icon: "steth", blurb: "Talks to the patient, checks the draft, approves.",
@@ -50,8 +50,11 @@ function shell() {
     <button class="icon-btn" id="switch" title="Switch role" style="margin-left:auto">${icon("swap")}</button>`;
   $("#switch").onclick = pickRole;
   $("#page-title").textContent = r.nav.find(([id]) => id === S.page)?.[1] || "Dashboard";
-  $("#voicebar").innerHTML = `${icon("mic")}<span>${r.voice[0]}</span><span class="go">${icon("mic")}</span>`;
-  $("#voicebar").onclick = () => go(r.voice[1], { autoListen: true });
+  $("#voicebar").hidden = !r.voice;
+  if (r.voice) {
+    $("#voicebar").innerHTML = `${icon("mic")}<span>${r.voice[0]}</span><span class="go">${icon("mic")}</span>`;
+    $("#voicebar").onclick = () => go(r.voice[1], { autoListen: true });
+  }
   const missing = Object.entries(S.health.keys).filter(([, ok]) => !ok).map(([k]) => k.replace(/_/g, " "));
   $("#status").innerHTML = !navigator.onLine
     ? `<span class="pill-status bad">Internet nahi hai, baad mein sync hoga</span>`
@@ -121,8 +124,8 @@ async function compounderHome() {
   counts({ register: 0, followups: fu.needs_booking.length, referrals: refs.filter((r) => r.status === "needs_consent").length });
   view().innerHTML = `<div class="grid" style="gap:18px">
     <div class="grid g-hero">
-      ${hero(`${greeting()}, <span>${esc(firstName("compounder"))}</span>`, "Register each patient by voice. Their phone number is their ID, and nothing is recorded until they say yes.",
-        `<button class="btn lg" id="h-reg">${icon("mic")} Register by voice</button><button class="btn lg white" id="h-type">Type instead</button>`, "userPlus")}
+      ${hero(`${greeting()}, <span>${esc(firstName("compounder"))}</span>`, "Their phone number is their ID. Ask for consent once, and nothing is recorded until they say yes.",
+        `<button class="btn lg" id="h-reg">${icon("userPlus")} Register patient</button>`, "userPlus")}
       <div class="card"><div class="card-h"><h2>Waiting for the doctor</h2><span class="badge blue">${q.length}</span></div>${queueList(q.slice(0, 4))}</div>
     </div>
     <div class="grid g-stats">
@@ -133,8 +136,7 @@ async function compounderHome() {
     </div>
     <div class="card"><div class="card-h"><h2>Recent patients</h2><a id="all">View all</a></div>${patientRows(people.slice(0, 5))}</div>
   </div>`;
-  $("#h-reg").onclick = () => go("register", { autoListen: true });
-  $("#h-type").onclick = () => go("register");
+  $("#h-reg").onclick = () => go("register");
   $("#all").onclick = () => go("patients");
 }
 
@@ -143,11 +145,7 @@ async function registerPage() {
   view().innerHTML = `<div class="grid g-main">
     <div>
       <div class="card"><div class="card-h"><h2>Register patient</h2></div>
-        <div class="row" style="flex-wrap:nowrap;align-items:flex-end">
-          <div style="flex:1"><label>Phone number (patient ID)</label><input id="c-phone" inputmode="numeric" placeholder="98765 00001, or tap the mic and say it"></div>
-          <button class="mic lg" id="c-mic" title="Say the number">${icon("mic")}</button>
-        </div>
-        <p class="muted" style="margin:8px 0 0">Hindi number words work: "nau aath saat chhe..."</p>
+        <label>Phone number (patient ID)</label><input id="c-phone" inputmode="numeric" maxlength="14" placeholder="98765 00001" autofocus>
         <div class="grid" style="grid-template-columns:2fr 1fr 1fr;gap:12px">
           <div><label>Name</label><input id="c-name"></div>
           <div><label>Age</label><input id="c-age" inputmode="numeric"></div>
@@ -159,15 +157,6 @@ async function registerPage() {
     </div>
     <div class="card"><div class="card-h"><h2>Doctor's queue</h2><span class="badge blue">${q.length}</span></div>${queueList(q)}</div>
   </div>`;
-  const mic = $("#c-mic");
-  mic.onclick = async () => {
-    mic.classList.add("on");
-    const said = await listenOnce();
-    mic.classList.remove("on");
-    if (!said) return toast("Saaf nahi suna, dobara boliye");
-    const { phone } = await api("POST", "/api/speech/phone", { text: said });
-    if (phone) { $("#c-phone").value = phone; toast(`Heard: ${phone}`); } else toast(`"${said}" is not a 10-digit number. Please say it again.`);
-  };
   $("#c-go").onclick = async () => {
     try {
       const r = await api("POST", "/api/patients/register", {
@@ -177,7 +166,7 @@ async function registerPage() {
       registered(r);
     } catch (e) { toast(e.message); }
   };
-  if (S.autoListen) { S.autoListen = false; mic.click(); }
+  $("#c-phone").onkeydown = (e) => e.key === "Enter" && $("#c-go").click();
 }
 
 function registered(r) {
@@ -405,7 +394,7 @@ function wireRefer(v) {
 
 function line(l, i) {
   if (l.unclear) return `<div class="msg unclear" data-line="${i}">saaf nahi suna · tap to repeat${l.text ? ` (${esc(l.text)})` : ""}</div>`;
-  return `<div class="msg ${esc(l.speaker)}"><small>${esc(l.speaker)}</small>${esc(l.text)}</div>`;
+  return `<div class="msg ${esc(l.speaker)}" data-line="${i}" data-flip="${esc(l.speaker)}" title="Tap if this was the other person" style="cursor:pointer"><small>${esc(l.speaker)}</small>${esc(l.text)}</div>`;
 }
 
 function recording(v, box) {
@@ -414,8 +403,7 @@ function recording(v, box) {
     <div class="row"><button class="mic lg ${on ? "on" : ""}" id="r-mic">${icon("mic")}</button>
       <div><b>${on ? "Listening" : "Tap the mic to listen"}</b> ${on ? '<span class="wave"><i></i><i></i><i></i><i></i><i></i></span>' : ""}
       <div class="muted">${KEYS.speech_to_text ? "Groq Whisper, Hindi-English" : "Browser speech recognition (no key set)"}</div></div>
-      <span class="spacer"></span><span class="muted">Speaking now</span>
-      <div class="seg"><button data-sp="Doctor" class="${S.speaker === "Doctor" ? "on" : ""}">Doctor</button><button data-sp="Patient" class="${S.speaker === "Patient" ? "on" : ""}">Patient</button></div></div>
+      <span class="spacer"></span><span class="muted">Doctor and patient are detected automatically. Tap a line to correct it.</span></div>
     <div class="card-h" style="margin:18px 0 8px"><h2>Live transcript</h2><span class="muted" style="margin-left:auto">${v.transcript.length} lines</span></div>
     <div class="transcript" id="r-lines">${v.transcript.map(line).join("") || empty("mic", "Nothing heard yet.")}</div>
     <div class="row" style="margin-top:12px;flex-wrap:nowrap"><input id="r-type" placeholder="Or type a line and press Enter"><button class="btn ghost" id="r-add">Add</button></div>
@@ -423,7 +411,7 @@ function recording(v, box) {
       <button class="btn lg" id="r-end">${icon("clipboard")} End visit</button></div></div>`;
   const add = async (text, unclear = false) => {
     if (!text && !unclear) return;
-    await postLine(v.id, { speaker: S.speaker, text, unclear });
+    await postLine(v.id, { speaker: "auto", text, unclear });
     if (LAST_RX.test(text) && v.last) { toast("Reading the last prescription"); speak(v.last.items.map((i) => i.voice_line).join(" ")); }
     // "isko district hospital refer kar do, <reason>": the server's rule picks out where and why.
     if (S.speaker === "Doctor" && REFER_RX.test(text)) {
@@ -435,7 +423,11 @@ function recording(v, box) {
     if (S.rec) { S.rec(); S.rec = null; } else S.rec = startListening((text, unclear) => add(text, unclear));
     recording(v, box);
   };
-  $$("[data-sp]", box).forEach((b) => (b.onclick = () => { S.speaker = b.dataset.sp; recording(v, box); }));
+  $$(".msg[data-flip]", box).forEach((el) => (el.onclick = async () => {
+    const to = el.dataset.flip === "Doctor" ? "Patient" : "Doctor";
+    await api("PATCH", `/api/visits/${v.id}/lines/${el.dataset.line}`, { speaker: to });
+    recording(Object.assign(await api("GET", `/api/visits/${v.id}`), { last: v.last }), box);
+  }));
   $("#r-add").onclick = () => { const t = $("#r-type").value.trim(); $("#r-type").value = ""; add(t); };
   $("#r-type").onkeydown = (e) => e.key === "Enter" && $("#r-add").click();
   $$(".msg.unclear", box).forEach((el) => (el.onclick = async () => {
@@ -445,7 +437,8 @@ function recording(v, box) {
     consultPage();
   }));
   $("#r-demo").onclick = async () => {
-    for (const [who, text] of await api("GET", "/api/demo-script")) await api("POST", `/api/visits/${v.id}/lines`, { speaker: who === "D" ? "Doctor" : "Patient", text });
+    // Sent without labels, so the demo shows automatic speaker detection.
+    for (const [, text] of await api("GET", "/api/demo-script")) await api("POST", `/api/visits/${v.id}/lines`, { speaker: "auto", text });
     consultPage();
   };
   $("#r-end").onclick = async () => {

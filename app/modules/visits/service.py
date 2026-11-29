@@ -174,6 +174,11 @@ def add_line(
 ) -> dict:
     v = visit(conn, visit_id)
     _require(v, "recording")
+    # Browser speech and Whisper may return Devanagari; the parser reads Latin Hinglish.
+    text = shelf.to_latin(text)
+    if speaker not in ("Doctor", "Patient"):
+        previous = v["transcript"][-1]["speaker"] if v["transcript"] else None
+        speaker = extraction.guess_speaker(conn, text, previous)
     lines = v["transcript"] + [{"speaker": speaker, "text": text.strip(), "unclear": unclear}]
     conn.execute(
         "UPDATE visit SET transcript = ? WHERE id = ?",
@@ -199,7 +204,7 @@ def edit_line(
         lines.pop(index)
     else:
         if text is not None:
-            lines[index] = {**lines[index], "text": text.strip(), "unclear": False}
+            lines[index] = {**lines[index], "text": shelf.to_latin(text).strip(), "unclear": False}
         if speaker in ("Doctor", "Patient"):
             lines[index]["speaker"] = speaker
     conn.execute(

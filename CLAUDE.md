@@ -26,7 +26,7 @@ to make something pass. Fix the code instead, or raise the conflict explicitly.
 6. **Works with no API keys.** `docker compose up` on a fresh clone with no `.env` must load
    the main screen. Every provider has a no-key fallback and `/api/health` reports which keys
    are missing so the UI can say "key not set".
-7. **Vendor isolation.** Groq, Sarvam and WhatsApp calls live only in `app/providers/`.
+7. **Vendor isolation.** Groq and WhatsApp calls live only in `app/providers/`. No paid services: Groq free tier only.
    Each provider has a timeout, a retry budget and a fallback. Modules never import an HTTP
    client or vendor SDK directly.
 8. **Module seams.** A module may import another module only through its `interfaces.py`.
@@ -47,8 +47,8 @@ to make something pass. Fix the code instead, or raise the conflict explicitly.
 ## Stack (do not substitute without a plan)
 
 Python 3.12 + FastAPI · SQLite in WAL mode on a Docker volume · server-served HTML + vanilla JS
-(no build step) · rapidfuzz + own phonetic key for matching · Groq Whisper (STT) and Groq Qwen
-(extraction, `GROQ_LLM_MODEL`) with browser speech and rule parser fallbacks · Sarvam Bulbul (patient voice) with browser voice fallback · in-process
+(no build step) · rapidfuzz + own phonetic key for matching · Groq Whisper (STT) and a Groq chat model
+(extraction, `GROQ_LLM_MODEL`) with browser speech and rule parser fallbacks · patient voice note spoken by the browser's own voice (free) · in-process
 async worker for outbox and reminders · one Dockerfile, one compose service.
 
 ## Quality gates

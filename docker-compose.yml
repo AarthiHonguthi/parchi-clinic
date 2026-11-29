@@ -7,13 +7,17 @@ services:
     # uses its fallbacks. Works on any Compose v2, unlike env_file "required: false" (v2.24+).
     environment:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
-      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
-      WA_TOKEN: ${WA_TOKEN:-}
       GROQ_STT_MODEL: ${GROQ_STT_MODEL:-}
       GROQ_LLM_MODEL: ${GROQ_LLM_MODEL:-}
+      WA_TOKEN: ${WA_TOKEN:-}
+      WA_PHONE_NUMBER_ID: ${WA_PHONE_NUMBER_ID:-}
+      WA_API_VERSION: ${WA_API_VERSION:-}
+      WA_TEMPLATE: ${WA_TEMPLATE:-}
+      WA_TEMPLATE_LANG: ${WA_TEMPLATE_LANG:-}
       DAILY_STT_LIMIT: ${DAILY_STT_LIMIT:-}
       DAILY_LLM_LIMIT: ${DAILY_LLM_LIMIT:-}
       DAILY_TTS_LIMIT: ${DAILY_TTS_LIMIT:-}
+      DAILY_WA_LIMIT: ${DAILY_WA_LIMIT:-}
       DATA_DIR: /data
     volumes:
       - parchi-data:/data

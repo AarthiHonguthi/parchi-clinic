@@ -32,7 +32,23 @@ Do not translate or correct spellings in "heard".
 "subah shaam" = 1-0-1, "teeno time" = 1-1-1, "raat ko ek" = 0-0-1, "paanch din" = 5."""
 
 
-def _llm(lines: list[dict], hint: list[str]) -> RawDraft:
+def _own_words(text: str, heard: str, match) -> tuple[str, bool]:
+    """The words that belong to one medicine: from its name up to the next medicine's name.
+
+    Returns (segment, shared) where shared is True when the line names more than one medicine.
+    """
+    toks = shelf.normalise(text).split()
+    first = (shelf.normalise(heard).split() or [""])[0]
+    if not toks or not first:
+        return text, False
+    pos = max(range(len(toks)), key=lambda i: fuzz.ratio(first, toks[i]))
+    starts = sorted({s for s, _e, _h, _o in rules.mentions(text, match)} | {pos})
+    others = [s for s in starts if s != pos]
+    nxt = next((s for s in starts if s > pos), len(toks))
+    return " ".join(toks[pos:nxt]), bool(others)
+
+
+def _llm(lines: list[dict], hint: list[str], match) -> RawDraft:
     numbered = "\n".join(
         f"{i}. [{ln.get('speaker', 'Doctor')}] {ln.get('text', '')}" for i, ln in enumerate(lines)
     )
@@ -69,22 +85,25 @@ def _llm(lines: list[dict], hint: list[str]) -> RawDraft:
             if isinstance(it.get("line"), int) and 0 <= it["line"] < len(lines)
             else None
         )
-        from_rules = (
-            dose_parser.parse(lines[line]["text"])
-            if line is not None
-            else dose_parser.Dose(None, None, None)
-        )
-        dose = (
+        if line is None:
+            said, shared = "", False
+        else:
+            said, shared = _own_words(lines[line]["text"], heard, match)
+        # Words actually spoken after this medicine's name win. When one sentence names several
+        # medicines, never take the model's value: it can borrow the neighbour's dose (seen live).
+        spoken = dose_parser.parse(said)
+        llm_dose = (
             it.get("dose")
             if isinstance(it.get("dose"), str) and DOSE_RE.match(it["dose"])
-            else from_rules.dose
+            else None
         )
-        timing = it.get("timing") if it.get("timing") in TIMING_CODES else from_rules.timing
-        days = (
-            it.get("days")
-            if isinstance(it.get("days"), int) and 0 < it["days"] <= 365
-            else from_rules.days
+        llm_timing = it.get("timing") if it.get("timing") in TIMING_CODES else None
+        llm_days = (
+            it.get("days") if isinstance(it.get("days"), int) and 0 < it["days"] <= 365 else None
         )
+        dose = spoken.dose or (None if shared else llm_dose)
+        timing = spoken.timing or (None if shared else llm_timing)
+        days = spoken.days or (None if shared else llm_days)
         draft.items.append(RawItem(heard, line or 0, dose, timing, days))
     return draft
 
@@ -117,7 +136,7 @@ def check(
 def build(conn: sqlite3.Connection, lines: list[dict]) -> tuple[dict, str, str]:
     """Returns (draft, provider, raw_json). Lines are updated in place with corrected speakers."""
     try:
-        raw = _llm(lines, shelf.names_for_hint(conn))
+        raw = _llm(lines, shelf.names_for_hint(conn), shelf.name_matcher(conn))
         provider = "groq"
     except ProviderUnavailable:
         raw = rules.extract(lines, shelf.name_matcher(conn))

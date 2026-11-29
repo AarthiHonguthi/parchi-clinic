@@ -165,3 +165,34 @@ def extract(lines: list[dict], match: Callable[[str], Match]) -> RawDraft:
     draft.complaints = "; ".join(complaints[:2])[:200] or None
     draft.findings = ", ".join(findings) or None
     return draft
+
+
+# Who said a line, from the words alone (Whisper gives no speaker separation).
+# The LLM re-labels the whole conversation at "End visit"; the doctor can tap a line to flip it.
+DOCTOR_CUES = re.compile(
+    r"\b(bataiye|batao|kya hua|kab se|kitne din se|dikhaiye|muh kholiye|saans lijiye|"
+    r"temperature|temp|bp|pulse|sugar|le lena|le lijiye|lijiye|lena|khaiye|"
+    r"tablet|goli|syrup|test|report|dobara aana|aaram karna|paani piyo|garare)\b"
+)
+PATIENT_CUES = re.compile(
+    r"\b(mujhe|mera|meri|mere|main|hum|doctor sahab|doctor saab|daaktar|dard|bukhar hai|"
+    r"khansi|ulti|chakkar|raha tha|rahi thi|raha hoon|rahi hoon|ho raha|ho rahi|nahi mila|"
+    r"kal se|subah se|raat se|thak)\b"
+)
+
+
+def guess_speaker(text: str, previous: str | None, match: Callable[[str], Match]) -> str:
+    t = " " + normalise(text) + " "
+    doctor = len(DOCTOR_CUES.findall(t))
+    patient = len(PATIENT_CUES.findall(t))
+    d = dose_parser.parse(text)
+    if d.dose or d.days or d.timing:
+        doctor += 2
+    if patient == 0 and any(not outside for _s, _e, _h, outside in mentions(text, match)):
+        doctor += 1
+    if doctor > patient:
+        return "Doctor"
+    if patient > doctor:
+        return "Patient"
+    # No clear cue: in a consultation the turn usually passes to the other person.
+    return "Patient" if previous == "Doctor" else "Doctor"

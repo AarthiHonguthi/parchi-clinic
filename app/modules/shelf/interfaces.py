@@ -5,6 +5,7 @@ from collections.abc import Callable
 
 from app.modules.shelf import matcher, service
 from app.modules.shelf.matcher import Match, normalise
+from app.modules.shelf.translit import to_latin
 
 __all__ = [
     "Match",
@@ -16,6 +17,7 @@ __all__ = [
     "names_for_hint",
     "normalise",
     "stock_by_medicine",
+    "to_latin",
 ]
 
 

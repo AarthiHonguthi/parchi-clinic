@@ -14,6 +14,20 @@ Open http://localhost:8000. No API keys needed. Features without a key fall back
 
 To use real providers, copy `.env.example` to `.env` and fill in the keys.
 
+## WhatsApp (optional)
+
+With `WA_TOKEN` and `WA_PHONE_NUMBER_ID` set, pressing Ready on the pharmacist screen also sends the patient, on their real WhatsApp: the `hello_world` template (to open the chat), a short greeting, the Hindi voice note as an MP3 audio message, and the medicine list with packet numbers. Without these keys nothing changes and `/phone` stays the channel.
+
+Setup with Meta's free test number:
+
+1. Create an app at developers.facebook.com, add the WhatsApp product.
+2. In WhatsApp > API Setup copy the temporary access token (`WA_TOKEN`, lasts 24 hours; use a System User token for longer) and the Phone number ID (`WA_PHONE_NUMBER_ID`).
+3. Add the patient's number as a test recipient ("To" list) and confirm the code Meta sends.
+4. From that phone, send any message to the test business number once. Free-form messages (greeting, audio, list) are only allowed within 24 hours of the patient's last message; the template alone is allowed outside it.
+5. Put both values in `.env` and restart. `/api/health` shows `whatsapp: true`.
+
+Messages go through the outbox: the worker retries with backoff up to 5 times and never sends a step twice. `GET /api/messages/outbox/{visit_id}` shows `in_app`, `pending`, `sent` or `failed` with the reason. The voice note's words go as a text message. Meta can also report a 24-hour-window failure later through a webhook, which Parchi does not receive yet, so `sent` means Meta accepted the message.
+
 ## Local dev
 
 ```
@@ -40,7 +54,7 @@ app/
     documents/       prescription PDF
     messaging/       patient voice note, photos, replies
     reminders/       dose reminders
-  providers/         Groq (speech-to-text, extraction), Sarvam (voice), with fallbacks
+  providers/         Groq (speech-to-text, extraction) and WhatsApp, with fallbacks
   worker/            outbox sender
   web/               HTML, CSS, JS for the three screens
 migrations/          SQL schema

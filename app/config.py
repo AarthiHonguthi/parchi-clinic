@@ -3,6 +3,20 @@ import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+
+def _load_dotenv(path: Path = Path(".env")) -> None:
+    """Read KEY=value lines from .env when running without Docker. Real env vars win."""
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, _, value = line.partition("=")
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_dotenv()
+
 DATA_DIR = Path(os.getenv("DATA_DIR", "data"))
 CLINIC_ID = 1
 
@@ -10,22 +24,20 @@ CLINIC_ID = 1
 PROVIDER_KEYS = {
     "speech_to_text": "GROQ_API_KEY",
     "extraction": "GROQ_API_KEY",
-    "text_to_speech": "SARVAM_API_KEY",
-    "whatsapp": "WA_TOKEN",
+    "whatsapp": "WA_TOKEN+WA_PHONE_NUMBER_ID",  # "+" means all of, "|" means any of
 }
 
 # An empty value (GROQ_LLM_MODEL= copied from .env.example) means "use the default".
 GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "").strip() or "whisper-large-v3-turbo"
-# Groq no longer serves llama-3.3-70b-versatile (404 model_not_found). Qwen got every Hinglish
-# test line right: names as heard, patient-only mentions kept apart, dose, timing and days.
+# Groq no longer serves llama-3.3-70b-versatile (404 model_not_found). On the same four Hinglish
+# visits Qwen got every row right in 2.2 s; gpt-oss-120b took 9.7 s and dropped a whole
+# prescription line (Augmentin, ORS) without any row. See learnings.md.
 GROQ_LLM_MODEL = os.getenv("GROQ_LLM_MODEL", "").strip() or "qwen/qwen3.8-27b"
-SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "").strip() or "bulbul:v2"
-SARVAM_SPEAKER = os.getenv("SARVAM_SPEAKER", "").strip() or "anushka"
-
 
 # Filler copied from .env.example or typed by hand. Never a real key, so it counts as "not set".
+# "none" is not filler: WA_TEMPLATE=none means "skip the template".
 _PLACEHOLDER = re.compile(
-    r"^(your[-_].*|.*[-_]here|changeme|change[-_]me|placeholder|todo|none|null|x+|\.\.\.|<.*>)$",
+    r"^(your[-_].*|.*[-_]here|changeme|change[-_]me|placeholder|todo|x+|\.\.\.|<.*>)$",
     re.IGNORECASE,
 )
 
@@ -37,7 +49,10 @@ def env(name: str) -> str:
 
 
 def key_status() -> dict[str, bool]:
-    return {feature: bool(env(var)) for feature, var in PROVIDER_KEYS.items()}
+    return {
+        f: any(all(env(k) for k in alt.split("+")) for alt in var.split("|"))
+        for f, var in PROVIDER_KEYS.items()
+    }
 
 
 def daily_limit(name: str) -> int | None:

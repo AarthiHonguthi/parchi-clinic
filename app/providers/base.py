@@ -10,6 +10,13 @@ from datetime import date
 from app import config
 
 
+@dataclass(frozen=True)
+class Transcript:
+    text: str
+    unclear: bool
+    provider: str
+
+
 class ProviderUnavailable(Exception):
     """No key, over the daily cap, circuit open, timeout or provider error. Callers fall back."""
 

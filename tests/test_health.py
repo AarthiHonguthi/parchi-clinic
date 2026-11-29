@@ -4,7 +4,7 @@ import pytest
 
 
 def test_health_with_no_keys(client, monkeypatch):
-    for k in ("SARVAM_API_KEY", "ANTHROPIC_API_KEY", "WA_TOKEN"):
+    for k in ("GROQ_API_KEY", "WA_TOKEN", "WA_PHONE_NUMBER_ID"):
         monkeypatch.delenv(k, raising=False)
     body = client.get("/api/health").json()
     assert body["db"] is True
@@ -13,10 +13,17 @@ def test_health_with_no_keys(client, monkeypatch):
 
 def test_placeholder_keys_count_as_not_set(client, monkeypatch):
     # Copying .env.example to .env must not make the screen say "Voice and AI live".
-    for k in ("GROQ_API_KEY", "SARVAM_API_KEY", "WA_TOKEN"):
+    for k in ("GROQ_API_KEY", "WA_TOKEN", "WA_PHONE_NUMBER_ID"):
         monkeypatch.setenv(k, f"your-{k.lower().replace('_', '-')}-here")
     assert not any(client.get("/api/health").json()["keys"].values())
-    assert client.get("/api/messages/tts", params={"text": "namaste"}).status_code == 503
+
+
+def test_wa_template_none_is_kept(monkeypatch):
+    # "none" is a real setting (skip the template), not a placeholder.
+    from app import config
+
+    monkeypatch.setenv("WA_TEMPLATE", "none")
+    assert config.env("WA_TEMPLATE") == "none"
 
 
 @pytest.mark.parametrize("value", ["", "  ", '""', "changeme", "xxx", "<key>", "your_key", "..."])

@@ -53,6 +53,18 @@ medicine that isn't on the shelf.
 **Decision / Learning:** compounder (front desk, registration, consent), doctor, pharmacist (dispensing, stock), patient. The clinic dashboard at `/clinic` is role-wise; the patient's WhatsApp demo lives at `/phone`.
 **Do / Don't:** never call the dispensing role "compounder".
 
+## 2026-11-29: Live provider test: Sarvam Saaras beats Whisper on Hinglish dose words
+**Context:** first run with real keys. Same Hindi clip (made by Sarvam Bulbul) sent to both.
+**Decision / Learning:** Groq Whisper heard "subah shaam" as "Shabha, Shabha" and "teen din" as "teem din", even with dose words in the prompt. Sarvam `saaras:v3` in `translit` mode returned "subah shaam khane ke baad paanch din ... subah teen din" in Latin script. Speech-to-text order is now Sarvam, then Groq Whisper, then the browser. Also found: Groq no longer serves Llama 3.3 (extraction now `openai/gpt-oss-120b`), Sarvam retired `bulbul:v2` (now `bulbul:v3`, speaker `priya`).
+**Why:** the dose parser and shelf matcher read romanised Hinglish; Devanagari or misspelt dose words turn rows yellow.
+**Do / Don't:** re-test with real voices from a clinic, not only synthetic audio. Keep model names in config so a retired model is a one-line change.
+
+## 2026-11-29: No paid services: Sarvam removed
+**Context:** Sarvam's free credit dropped to Rs 100 and the team does not want to pay for anything.
+**Decision / Learning:** Sarvam is removed from the code. Speech-to-text is Groq Whisper (free tier), then the browser's recogniser. The patient voice note uses the browser's own Hindi voice. WhatsApp sends the voice note's words as text. Devanagari from browser speech or Whisper is converted to Latin Hinglish before matching.
+**Why:** zero cost for the hackathon and for judges. The Activity 2 prompt (already submitted) still names Sarvam Bulbul; the deck should say we moved to a free stack after testing.
+**Do / Don't:** don't add a paid provider without the team agreeing. Whisper is weaker on Hinglish dose words (seen live), so rows turn yellow more often: safe, but tune the hint and rule parser with real recordings.
+
 ## 2026-11-29: Groq dropped Llama; extraction runs on Qwen
 **Context:** with a real key every extraction call returned 404 `model_not_found` for
 `llama-3.3-70b-versatile` and silently fell back to the rule parser. The key only lists
@@ -63,3 +75,14 @@ patient mentioned, and got dose, timing and days right in about 0.7 s. gpt-oss-1
 "Azee thral" into a name and a dose.
 **Do / Don't:** after any provider change, run one real call with a key; a fallback hides a dead
 model. Check `GET https://api.groq.com/openai/v1/models` before picking a model name.
+
+## 2026-11-29: Qwen over gpt-oss-120b for extraction, measured on the app's own prompt
+**Context:** main had switched to `openai/gpt-oss-120b` while this branch used Qwen. Ran both
+through `build_draft` (real prompt, real shelf) on four Hinglish visits.
+**Decision / Learning:** default stays `qwen/qwen3.8-27b`.
+**Why:** gpt-oss-120b returned no items for "Augmentin do baar paanch din, aur ORS", so the
+doctor would see an empty draft with no red row. It also missed the dose in "Azee thral teen
+din, ek roz". Qwen showed Augmentin red (not on shelf), ORS yellow, Azithral 1-0-0 green.
+Qwen: 2.2 s for all four; gpt-oss: 9.7 s.
+**Do / Don't:** a model that silently drops a line is worse than one that flags it. Re-run this
+comparison on real clinic recordings before the demo.

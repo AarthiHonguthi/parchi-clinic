@@ -31,7 +31,7 @@ class Consent(BaseModel):
 
 
 class Line(BaseModel):
-    speaker: str = "Doctor"
+    speaker: str = "auto"  # labelled from the words; "Doctor"/"Patient" forces it
     text: str
     unclear: bool = False
 
@@ -122,8 +122,7 @@ def start(visit_id: int):
 
 @router.post("/visits/{visit_id}/lines")
 def add_line(visit_id: int, body: Line):
-    speaker = body.speaker if body.speaker in ("Doctor", "Patient") else "Doctor"
-    return _run(service.add_line, visit_id, speaker, body.text, body.unclear)
+    return _run(service.add_line, visit_id, body.speaker, body.text, body.unclear)
 
 
 @router.patch("/visits/{visit_id}/lines/{index}")

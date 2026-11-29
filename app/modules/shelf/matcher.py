@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 
 from rapidfuzz import fuzz
 
+from app.modules.shelf.translit import to_latin
+
 GREEN_SCORE = 85
 YELLOW_SCORE = 65
 CLEAR_GAP = 8  # best must beat the next different medicine by this much to be green
@@ -33,7 +35,7 @@ class Match:
 
 
 def normalise(text: str) -> str:
-    text = text.lower().replace("-", " ")
+    text = to_latin(text).lower().replace("-", " ")
     text = re.sub(r"[^a-z0-9 ]+", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 
@@ -98,6 +100,8 @@ def match(heard: str, shelf: list[Candidate]) -> Match:
     prefix = [c for c in shelf if any(n.startswith(h + " ") or n == h for n in c.names)]
     salt = [c for c in shelf if h == c.salt or h == strip_strength(c.salt)]
 
+    if not exact and len(prefix) == 1:
+        exact = prefix  # a whole-word start of exactly one name: "sets" -> "sets in"
     if len(exact) == 1 and len(prefix) <= 1:
         c = exact[0]
         return Match(c.medicine_id, c.brand, 100, "green", "exact", _opts([(c, 100)]))
