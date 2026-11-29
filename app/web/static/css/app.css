@@ -457,3 +457,15 @@ select.missing, input.missing { border-color: #f1c56b; background: #fffaf0; }
 .sample b { color: var(--brand-ink); }
 .sample audio { width: 100%; height: 36px; }
 .sample .row { gap: 8px; }
+
+/* ---------- real recording highlight ---------- */
+.badge.real { display: inline-flex; align-items: center; gap: 4px; background: linear-gradient(135deg, #216fb3, #2ab3c8); color: #fff; margin: 0 6px; }
+.badge.real svg.i { width: 11px; height: 11px; fill: currentColor; }
+.item.real { background: #eefafc; box-shadow: inset 3px 0 0 #2ab3c8; border-radius: 10px; }
+tr.real td { background: #eefafc; }
+tr.real td:first-child { box-shadow: inset 3px 0 0 #2ab3c8; }
+.real-call { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; border: 1.5px solid #9fe3ee;
+  background: linear-gradient(135deg, #e9f6fd, #e6fbf6); }
+.real-ic { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; color: #fff; flex: none;
+  background: linear-gradient(135deg, #216fb3, #2ab3c8); box-shadow: 0 8px 20px #216fb344; }
+.real-ic svg.i { width: 20px; height: 20px; fill: currentColor; }

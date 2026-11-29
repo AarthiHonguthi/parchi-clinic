@@ -94,12 +94,25 @@ const empty = (ic, text) => `<div class="empty">${icon(ic)}${text}</div>`;
 const stateBadge = (s) => ({ queued: '<span class="badge blue">Waiting</span>', recording: '<span class="badge red">Recording</span>',
   draft: '<span class="badge yellow">Draft</span>', approved: '<span class="badge green">Approved</span>', given: '<span class="badge brand">Given</span>' })[s] || `<span class="badge">${esc(s)}</span>`;
 
+/* Patients with a shared real recording (doctor only; nobody else gets the list). */
+let REAL = null;
+async function loadReal() {
+  if (!REAL) REAL = api("GET", "/api/samples").then((l) => l).catch(() => []);
+  return REAL;
+}
+let REAL_NAMES = new Set();
+const isReal = (name) => REAL_NAMES.has((name || "").toLowerCase());
+const realTag = (name) => (isReal(name) ? `<span class="badge real">${icon("play")} Real recording</span>` : "");
+async function markReal() {
+  REAL_NAMES = new Set((await loadReal()).map((x) => x.patient.toLowerCase()));
+}
+
 function queueList(q, onClick) {
   if (!q.length) return empty("clock", "Nobody is waiting.");
-  return q.map((v, n) => `<div class="item ${onClick ? "click" : ""} ${v.id === S.visitId ? "sel" : ""}" data-visit="${v.id}">
+  return q.map((v, n) => `<div class="item ${onClick ? "click" : ""} ${v.id === S.visitId ? "sel" : ""} ${isReal(v.name) ? "real" : ""}" data-visit="${v.id}">
     <span class="packet" style="background:#e8efff;color:#2563eb">${n + 1}</span>${avatar(v.name || v.phone, "sm")}
     <div class="t"><b>${esc(v.name || v.phone)}</b><span class="muted">${esc([v.age, v.sex].filter(Boolean).join(" · "))} · ${esc(v.phone)}</span></div>
-    <span class="spacer"></span>${v.followup ? '<span class="badge green">Free follow-up</span>' : ""}${stateBadge(v.state)}</div>`).join("");
+    <span class="spacer"></span>${realTag(v.name)}${v.followup ? '<span class="badge green">Free follow-up</span>' : ""}${stateBadge(v.state)}</div>`).join("");
 }
 
 // ---------- compounder ----------
@@ -177,7 +190,7 @@ function registered(r) {
 function patientRows(people) {
   if (!people.length) return empty("users", "No patients yet.");
   return `<table><tr><th>Patient</th><th>Phone</th><th>Visits</th><th>Last visit</th><th>Last complaint</th></tr>
-    ${people.map((p) => `<tr class="${canOpen() ? "click-row" : ""}" data-patient="${p.id}"><td><div class="row" style="flex-wrap:nowrap">${avatar(p.name || p.phone, "sm")}<b>${esc(p.name || "Unnamed")}</b>
+    ${people.map((p) => `<tr class="${canOpen() ? "click-row" : ""} ${isReal(p.name) ? "real" : ""}" data-patient="${p.id}"><td><div class="row" style="flex-wrap:nowrap">${avatar(p.name || p.phone, "sm")}<b>${esc(p.name || "Unnamed")}</b>${realTag(p.name)}
       <span class="muted">${esc([p.age, p.sex].filter(Boolean).join(" · "))}</span></div></td><td>${esc(p.phone)}</td><td>${p.visits}</td>
       <td class="muted">${p.last_visit ? when(p.last_visit) : "–"}</td><td class="muted">${esc(p.last_complaint || "")}</td></tr>`).join("")}</table>`;
 }
@@ -185,7 +198,7 @@ function patientRows(people) {
 const canOpen = () => ["doctor", "pharmacist"].includes(S.role);
 
 async function patientsPage() {
-  const people = await api("GET", "/api/patients");
+  const [people] = await Promise.all([api("GET", "/api/patients"), S.role === "doctor" ? markReal() : null]);
   view().innerHTML = `<div class="card"><div class="card-h"><h2>All patients</h2><span class="badge">${people.length}</span>
     ${canOpen() ? '<span class="muted" style="margin-left:auto">Click a patient to see their history</span>' : ""}</div>${patientRows(people)}</div>`;
   if (canOpen()) $$("[data-patient]").forEach((tr) => (tr.onclick = () => go("patient", { patientId: Number(tr.dataset.patient) })));
@@ -329,7 +342,8 @@ async function referralsPage() {
 
 // ---------- doctor ----------
 async function doctorHome() {
-  const [st, q] = await Promise.all([api("GET", "/api/stats"), api("GET", "/api/queue")]);
+  const [st, q] = await Promise.all([api("GET", "/api/stats"), api("GET", "/api/queue"), markReal()]);
+  const real = q.find((x) => isReal(x.name));
   counts({ consult: q.length });
   const next = q[0];
   const rate = st.drug_name_error_rate;
@@ -342,6 +356,9 @@ async function doctorHome() {
         <div class="ring" style="--p:${rate == null ? 0 : 100 - rate}"><div><span><b>${rate == null ? "–" : (100 - rate).toFixed(0) + "%"}</b><span class="muted">correct</span></span></div></div>
         <div class="muted">${st.drug_name_corrections} of ${st.drafted_items + st.drug_name_corrections} drafted medicines changed by you</div></div>
     </div>
+    ${real ? `<div class="card real-call"><div class="real-ic">${icon("play")}</div>
+      <div><b>Try a real visit: ${esc(real.name)}</b><div class="muted">A real doctor-patient recording in Telugu + English. Open it, tap "Use this recording", and watch the parchi draft itself.</div></div>
+      <span class="spacer"></span><button class="btn" id="h-real">Open ${esc(real.name)}'s visit</button></div>` : ""}
     <div class="grid g-stats">
       ${statCard(st.waiting, "Waiting", "clock", "t-blue")}
       ${statCard(st.in_consultation, "Drafts open", "clipboard", "t-yellow")}
@@ -351,12 +368,13 @@ async function doctorHome() {
     <div class="card"><div class="card-h"><h2>Today's queue</h2><a id="h-open">Open consultation</a></div>${queueList(q, true)}</div>
   </div>`;
   if (next) $("#h-next").onclick = () => go("consult", { visitId: next.id, autoListen: true });
+  if (real) $("#h-real").onclick = () => go("consult", { visitId: real.id });
   $("#h-open").onclick = () => go("consult");
   $$("[data-visit]").forEach((el) => (el.onclick = () => go("consult", { visitId: Number(el.dataset.visit) })));
 }
 
 async function consultPage() {
-  const q = await api("GET", "/api/queue");
+  const [q] = await Promise.all([api("GET", "/api/queue"), markReal()]);
   counts({ consult: q.length });
   if (!S.visitId && q.length) S.visitId = q[0].id;
   if (!S.visitId) { view().innerHTML = `<div class="card">${empty("steth", "No one is waiting. New patients appear here once the compounder registers them.")}</div>`; return; }
@@ -366,7 +384,7 @@ async function consultPage() {
   const p = v.patient;
   view().innerHTML = `<div class="grid g-consult">
     <div class="grid" style="gap:18px">
-      <div class="card"><div class="row" style="flex-wrap:nowrap">${avatar(p.name || p.phone)}<div><b style="font-size:16px">${esc(p.name || p.phone)}</b>
+      <div class="card"><div class="row" style="flex-wrap:nowrap">${avatar(p.name || p.phone)}<div><b style="font-size:16px">${esc(p.name || p.phone)}</b> ${realTag(p.name)}
         <div class="muted">${esc([p.age, p.sex].filter(Boolean).join(" · "))} · ${esc(p.phone)}</div></div><span class="spacer"></span>${stateBadge(v.state)}</div>
         <div class="muted" style="margin-top:10px">Consent: ${p.consent_at ? "given" : "not given"}</div></div>
       <div class="card"><div class="card-h">${icon("history")}<h2>Last prescription</h2></div>
