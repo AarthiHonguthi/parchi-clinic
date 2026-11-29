@@ -2,7 +2,7 @@ const screen = document.getElementById("screen");
 const keysBar = document.getElementById("keys");
 const screens = {
   doctor: "Start visit",
-  compounder: "Packing list",
+  pharmacist: "Packing list",
   patient: "WhatsApp",
 };
 

@@ -1,10 +1,10 @@
-# 0004: Compounder packs an approved Rx and stock updates correctly
+# 0004: Pharmacist packs an approved Rx and stock updates correctly
 
 > **STATUS: PLAN.** Depends on 0003. Covers voice flow step 5.
 
 ## Goal
 
-The compounder sees the packing list with photo and count per item, says "ready" or taps it,
+The pharmacist sees the packing list with photo and count per item, says "ready" or taps it,
 stock is deducted oldest-expiry-first, a bill is shown, and a low-stock warning appears when an
 item drops below its reorder level.
 
@@ -31,7 +31,7 @@ item drops below its reorder level.
 1. Stock interface: `available(medicine_id)`, `give(visit_id, request_id)`.
 2. FIFO picker excluding expired in SQL.
 3. Bill in paise.
-4. Compounder screen and phrase matcher.
+4. Pharmacist screen and phrase matcher.
 5. Tests: FIFO, expired excluded, idempotent give, negative stock refused, low-stock flag.
 
 ## Acceptance

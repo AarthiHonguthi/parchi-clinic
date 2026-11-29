@@ -39,7 +39,7 @@ shell and reports which provider keys are missing.
 1. Module folders with `__init__.py`, `interfaces.py`, `router.py`.
 2. `config.py`, `db.py` (WAL, foreign keys, migration runner), `main.py` with `/api/health`.
 3. `migrations/001_init.sql` from the HLD data model plus `draft_edit` and `patient_message`.
-4. Web shell with Doctor / Compounder / Patient tabs and the "key not set" bar.
+4. Web shell with Doctor / Pharmacist / Patient tabs and the "key not set" bar.
 5. Dockerfile, compose with a named volume, `.env.example`.
 6. Tests: health with no keys, index loads, module seam rule.
 7. Governance: `CLAUDE.md`, `AGENTS.md`, `learnings.md`, `TODO.md`, plan template.

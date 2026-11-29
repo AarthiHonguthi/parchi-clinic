@@ -10,7 +10,7 @@ to make something pass. Fix the code instead, or raise the conflict explicitly.
 
 ## Non-negotiables
 
-1. **Doctor approval gate.** Nothing reaches the compounder or the patient until the doctor
+1. **Doctor approval gate.** Nothing reaches the pharmacist or the patient until the doctor
    approves. The server refuses approve while any item is yellow (unsure) or red (not on
    shelf, expired, missing dose/days). The UI hiding a button is not the gate; the route is.
 2. **AI understands, code decides, doctor approves.** The LLM only labels speakers and

@@ -1,6 +1,6 @@
 # Parchi Clinic
 
-Voice-first app for small-town clinics where the doctor also runs the medicine shelf. The doctor talks, Parchi drafts the prescription from the clinic's own shelf, the doctor approves, the compounder packs, and the patient gets a Hindi voice note with photos of each medicine.
+Voice-first app for small-town clinics where the doctor also runs the medicine shelf. The doctor talks, Parchi drafts the prescription from the clinic's own shelf, the doctor approves, the pharmacist packs, and the patient gets a Hindi voice note with photos of each medicine.
 
 Built for the Scaler x Wispr "India Runs on Voice" hackathon.
 
@@ -50,7 +50,7 @@ tests/
 
 ## Safety rules
 
-- Nothing reaches the compounder or patient before the doctor approves.
+- Nothing reaches the pharmacist or patient before the doctor approves.
 - The matcher, not the AI, picks the medicine, and only from this clinic's shelf.
 - Stock is a ledger of movements. Expired batches are never picked.
 - Audio is deleted after transcription.

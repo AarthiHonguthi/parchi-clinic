@@ -9,7 +9,7 @@ CREATE TABLE staff (
     id INTEGER PRIMARY KEY,
     clinic_id INTEGER NOT NULL REFERENCES clinic(id),
     name TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('doctor', 'assistant', 'compounder')),
+    role TEXT NOT NULL CHECK (role IN ('doctor', 'assistant', 'pharmacist')),
     pin_hash TEXT NOT NULL
 );
 

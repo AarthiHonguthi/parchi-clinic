@@ -19,7 +19,7 @@ this records what is left.
 - [ ] 0002 Shelf matcher + dose parser with unit tests.
 - [ ] 0003 Doctor visit flow: consent, record, live transcript, extract, review, voice
       corrections, approve.
-- [ ] 0004 Compounder: packing list, "ready" commands, FIFO deduct, bill, low-stock warning.
+- [ ] 0004 Pharmacist: packing list, "ready" commands, FIFO deduct, bill, low-stock warning.
 - [ ] 0005 Patient phone: voice note from template, medicine photos, patient voice reply into
       doctor's Messages tab, "pichli baar kya diya tha".
 - [ ] Offline banner and local action queue.
