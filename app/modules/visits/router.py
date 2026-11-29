@@ -81,7 +81,7 @@ def register(body: Register):
         else extraction.spoken_phone(body.phone)
     )
     if not phone:
-        raise HTTPException(422, "Phone number samajh nahi aaya. 10 digits boliye ya likhiye.")
+        raise HTTPException(422, "Couldn't read the phone number. Type the 10 digits.")
     out = _run(service.register, phone, body.name, body.age, body.sex)
     out["needs_consent"] = not out["patient"]["consent_at"]
     out["last"] = _run(service.last_prescription, out["patient"]["id"])

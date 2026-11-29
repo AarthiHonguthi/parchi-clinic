@@ -78,3 +78,42 @@ def test_unknown_language_falls_back_to_hindi():
     assert config.speech_lang("xx") == "hi"
     assert config.speech_lang(None) == "hi"
     assert config.speech_lang("kn") == "kn"
+
+
+def test_medicines_from_the_telugu_visit_are_on_the_shelf_and_syrup_is_one_bottle(client):
+    from app.db import session
+    from app.modules.extraction.service import check
+
+    with session() as conn:
+        ids = dict(conn.execute("SELECT brand, id FROM medicine").fetchall())
+        status, flag, qty = check(conn, ids["Alex Syrup"], "1-1-1", 3)
+        assert (status, flag, qty) == ("green", None, 1)  # 9 spoonfuls, one bottle
+        assert check(conn, ids["Aspirin 325"], "1-0-1", 3)[2] == 6
+        assert check(conn, None, "1-0-1", 3)[:2] == ("red", "Not on shelf")
+    assert match("aspirin", SHELF).brand == "Aspirin 325"
+    assert match("alex syrup", SHELF).brand == "Alex Syrup"
+
+
+def test_doctor_adds_a_medicine_the_shelf_does_not_have(client, anon):
+    # Not signed in: closed. Compounder: not allowed. Doctor: added with zero stock.
+    assert anon.post("/api/shelf/medicines", json={"brand": "Combiflam"}).status_code == 401
+    r = client.post("/api/shelf/medicines", json={"brand": "  Combiflam  ", "form": "tablet"})
+    assert r.status_code == 200, r.text
+    med = r.json()
+    assert (med["brand"], med["stock"], med["low"]) == ("Combiflam", 0, True)  # shows as "to order"
+    dup = client.post("/api/shelf/medicines", json={"brand": "combiflam"})
+    assert dup.status_code == 409
+    assert client.post("/api/shelf/medicines", json={"brand": "X"}).status_code == 422
+
+    from app.db import session
+    from app.modules.extraction.service import check
+
+    with session() as conn:
+        # Zero stock is not a reason to block the doctor: it is "rest pending", all of it.
+        assert check(conn, med["id"], "1-0-1", 3) == ("green", "None in stock, to be ordered", 6)
+        assert check(conn, med["id"], "1-0-1", None)[0] == "yellow"  # days still required
+        audit = conn.execute(
+            "SELECT actor FROM audit WHERE action = 'add_medicine' AND entity = ?",
+            (f"medicine:{med['id']}",),
+        ).fetchone()
+        assert audit["actor"] == "doctor"

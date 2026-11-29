@@ -96,6 +96,29 @@ def demo_script():
     return seed.demo_script()
 
 
+# Real recordings shared for the demo. The audio files are git-ignored until everyone on them has
+# agreed to it being public, so a fresh clone lists none of them.
+SAMPLES = [
+    {
+        "file": "real-visit-telugu.mp3",
+        "patient": "Trishna",
+        "doctor": "Dr. Aruna",
+        "lang": "te",
+        "title": "Real visit, Telugu + English, about 2 minutes",
+    }
+]
+
+
+@app.get("/api/samples", dependencies=[Depends(require("doctor"))])
+def samples():
+    folder = WEB / "static" / "samples"
+    return [
+        s | {"url": f"/static/samples/{s['file']}"}
+        for s in SAMPLES
+        if (folder / s["file"]).is_file()
+    ]
+
+
 @app.get("/")
 def landing():
     return FileResponse(WEB / "index.html")

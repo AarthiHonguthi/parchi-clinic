@@ -100,9 +100,9 @@ def test_replace_with_name_not_on_shelf_goes_red(client):
 @pytest.mark.parametrize(
     ("text", "message"),
     [
-        ("kal aana", "samjha nahi, dobara boliye"),
-        ("Crocin teen din", "Crocin is parchi mein nahi hai"),
-        ("Cetzine hata do", "Cetzine is parchi mein nahi hai"),
+        ("kal aana", "Didn't catch that"),
+        ("Crocin teen din", "Crocin is not on this parchi"),
+        ("Cetzine hata do", "Cetzine is not on this parchi"),
     ],
 )
 def test_not_understood_changes_nothing(client, text, message):

@@ -13,7 +13,7 @@ from app.providers.base import ProviderUnavailable
 log = logging.getLogger("parchi.inbox")
 C = config.CLINIC_ID
 
-VOICE_UNHEARD = "(Voice note aaya, saaf nahi suna)"
+VOICE_UNHEARD = "(Voice note received, could not hear it clearly)"
 # Read only while the patient has an open check-in. "Not better" is checked first, because
 # "abhi theek nahi" also contains "theek".
 NOT_OK = re.compile(

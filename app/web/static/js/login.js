@@ -38,7 +38,17 @@ function fail(msg) {
   } catch { /* the form still works; the staff ID is typed */ }
   if (ROLE_UI[role]) pick(role);
 
-  $("#show").onclick = () => { const p = $("#pw"); p.type = p.type === "password" ? "text" : "password"; };
+  // Standard eye: crossed while the password is hidden, open while the letters are visible.
+  const eye = () => {
+    const shown = $("#pw").type === "text";
+    const b = $("#show");
+    b.innerHTML = icon(shown ? "eye" : "eyeOff");
+    b.title = shown ? "Hide password" : "Show password";
+    b.setAttribute("aria-label", b.title);
+    b.setAttribute("aria-pressed", String(shown));
+  };
+  $("#show").onclick = () => { const p = $("#pw"); p.type = p.type === "password" ? "text" : "password"; eye(); };
+  eye();
   $("#form").onsubmit = async (e) => {
     e.preventDefault();
     if (!role) return fail("Choose your role first.");

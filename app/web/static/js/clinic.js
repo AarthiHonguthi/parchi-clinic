@@ -56,7 +56,7 @@ function shell() {
   // WhatsApp is optional (the in-app patient phone is the channel), so it is not flagged here.
   const missing = Object.entries(S.health.keys).filter(([k, ok]) => !ok && k !== "whatsapp").map(([k]) => k.replace(/_/g, " "));
   $("#status").innerHTML = !navigator.onLine
-    ? `<span class="pill-status bad">Internet nahi hai, baad mein sync hoga</span>`
+    ? `<span class="pill-status bad">Offline. Changes will sync when the internet is back.</span>`
     : missing.length
       ? `<span class="pill-status warn" title="Using fallbacks: browser speech, rule parser, browser voice">Key not set: ${esc(missing.join(", "))}</span>`
       : "";
@@ -257,7 +257,7 @@ async function followupsPage() {
     <div class="muted">${esc(f.phone)} · parchi ${f.parchi_date ? when(f.parchi_date) : ""}</div><div class="muted">${parchiLine(f)}</div></div><span class="spacer"></span>${right}</div>`;
   view().innerHTML = `<div class="grid g-main">
     <div class="card"><div class="card-h"><h2>Book a free follow-up</h2><span class="badge yellow">${fu.needs_booking.length}</span></div>
-      ${fu.needs_booking.map((f) => `<div class="fu-row">${person(f, '<span class="badge red">Abhi theek nahi</span>')}
+      ${fu.needs_booking.map((f) => `<div class="fu-row">${person(f, '<span class="badge red">Not better yet</span>')}
         <div class="row" style="margin-top:10px">
           <input type="date" data-date="${f.visit_id}" value="${isoDay(1)}" min="${isoDay(0)}" max="${esc(f.valid_until)}" style="width:auto">
           <select data-session="${f.visit_id}" style="width:auto"><option value="subah">Subah</option><option value="shaam">Shaam</option></select>
@@ -441,6 +441,7 @@ function quality(results, quietFor) {
 function recording(v, box) {
   const L = S.listen || (S.listen = { visit: v.id, results: [], lines: v.transcript.length, started: null, quietSince: Date.now(), pcm: [], samples: 0 });
   if (L.visit !== v.id) Object.assign(L, { visit: v.id, results: [], lines: v.transcript.length, started: null, pcm: [], samples: 0 });
+  if (L.langFor !== v.id) { L.langFor = v.id; setSpeechLang(v.patient?.language || "hi"); }
   box.innerHTML = `<div class="card listen idle" id="r-card">
     <button class="orb" id="r-orb" aria-label="Start or pause listening">
       <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
@@ -454,6 +455,7 @@ function recording(v, box) {
       <div style="width:190px" title="Language of this visit"><select id="r-lang">${Object.entries(LANGS).map(([k, label]) => `<option value="${k}" ${k === speechLang() ? "selected" : ""}>${label}</option>`).join("")}</select></div>
       <label class="btn sm ghost" style="margin:0;cursor:pointer">${icon("send")} Upload recording
         <input type="file" id="r-file" accept="audio/*,.mp3,.m4a,.wav,.webm,.ogg,.aac" hidden></label></div>
+    <div id="r-sample"></div>
   </div>`;
   const card = $("#r-card");
   const bars = $$("#r-bars i");
@@ -512,10 +514,12 @@ function recording(v, box) {
   };
 
   $("#r-lang").onchange = (e) => { setSpeechLang(e.target.value); toast(`Language: ${LANGS[e.target.value]}`); };
-  $("#r-file").onchange = async (e) => {
+  $("#r-file").onchange = (e) => {
     const file = e.target.files[0];
     e.target.value = "";
-    if (!file) return;
+    if (file) upload(file);
+  };
+  const upload = async (file) => {
     if (file.size > 24 * 1024 * 1024) return toast("File is too big. Keep it under 24 MB.");
     toast("Transcribing the recording...", 60000);
     try {
@@ -529,6 +533,23 @@ function recording(v, box) {
       toast(err.status === 503 ? "Speech-to-text key not set. Use the mic in Chrome instead." : err.message);
     }
   };
+
+  api("GET", "/api/samples").then((list) => {
+    const sm = list.find((x) => x.patient.toLowerCase() === (v.patient?.name || "").toLowerCase());
+    if (!sm || !$("#r-sample")) return;
+    $("#r-sample").innerHTML = `<div class="sample">
+      <div><b>Real recording: ${esc(sm.patient)} with ${esc(sm.doctor)}</b><div class="muted">${esc(sm.title)}</div></div>
+      <audio controls preload="none" src="${esc(sm.url)}"></audio>
+      <div class="row"><a class="btn sm ghost" href="${esc(sm.url)}" download>${icon("download")} Download</a>
+        <button class="btn sm" id="r-use">${icon("send")} Use this recording</button></div></div>`;
+    $("#r-use").onclick = async () => {
+      setSpeechLang(sm.lang);
+      const sel = $("#r-lang");
+      if (sel) { sel.value = sm.lang; sel.dispatchEvent(new Event("change")); }
+      const blob = await (await fetch(sm.url)).blob();
+      upload(new File([blob], sm.file, { type: blob.type || "audio/mpeg" }));
+    };
+  }).catch(() => { /* no samples: nothing to show */ });
 
   $("#r-end").onclick = async () => {
     stop();
@@ -589,7 +610,7 @@ function wireCorrection(v, box) {
     b.classList.add("on");
     const said = await listenOnce();
     b.classList.remove("on");
-    said ? check(said) : toast("Saaf nahi suna, dobara boliye");
+    said ? check(said) : toast("Didn't catch that. Say it again.");
   };
 }
 
@@ -605,8 +626,8 @@ async function draft(v, box) {
     ${v.patient_mentioned.length ? `<div style="margin-bottom:12px"><span class="muted">Patient mentioned (not prescribed):</span> ${v.patient_mentioned.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>` : ""}
     ${v.items.map(rxRow).join("") || empty("pill", "No medicines heard.")}
     <div class="fix">
-      <div class="row" style="flex-wrap:nowrap"><button class="mic" id="d-mic" title="Bolkar theek karein">${icon("mic")}</button>
-        <input id="d-fix" placeholder='Bolkar ya likhkar theek karein: "Dolo nahi, Crocin", "Azithral teen din", "Cetzine hata do"'>
+      <div class="row" style="flex-wrap:nowrap"><button class="mic" id="d-mic" title="Speak a correction">${icon("mic")}</button>
+        <input id="d-fix" placeholder='Fix the draft by voice or text, e.g. "Dolo nahi, Crocin", "Azithral teen din", "Cetzine hata do"'>
         <button class="btn ghost" id="d-check">Check</button></div>
       <div id="d-plan"></div>
     </div>
@@ -619,6 +640,7 @@ async function draft(v, box) {
   $$("[data-opt]", box).forEach((b) => (b.onclick = () => patch(b.dataset.item, { medicine_id: Number(b.dataset.opt) })));
   $$("[data-field]", box).forEach((el) => (el.onchange = () => patch(el.dataset.item, { [el.dataset.field]: el.dataset.field === "days" ? (el.value ? Number(el.value) : null) : el.value || null })));
   $$("[data-del]", box).forEach((b) => (b.onclick = async () => draft(await api("DELETE", `/api/visits/${v.id}/items/${b.dataset.del}`), box)));
+  $$("[data-rename]", box).forEach((b) => (b.onclick = () => renameRow(b, v, box, patch)));
   $("#d-add").onchange = async (e) => { if (e.target.value) draft(await api("POST", `/api/visits/${v.id}/items`, { medicine_id: Number(e.target.value) }), box); };
   $("#d-more").onclick = async () => {
     try { await api("POST", `/api/visits/${v.id}/start`); S.listen = null; consultPage(); } catch (e) { toast(e.message); }
@@ -629,11 +651,85 @@ async function draft(v, box) {
   };
 }
 
+/* Spelling-tolerant shelf search: "asprin" still finds Aspirin 325. Letter-pair overlap (Dice). */
+function similarity(a, b) {
+  a = a.toLowerCase().replace(/[^a-z0-9]/g, "");
+  b = b.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!a || !b) return 0;
+  if (b.startsWith(a)) return 1;
+  if (b.includes(a)) return 0.92;
+  const pairs = (t) => { const out = []; for (let k = 0; k < t.length - 1; k++) out.push(t.slice(k, k + 2)); return out; };
+  const pa = pairs(a), pb = pairs(b);
+  if (!pa.length || !pb.length) return 0;
+  let hit = 0;
+  const left = [...pb];
+  for (const p of pa) { const at = left.indexOf(p); if (at >= 0) { hit++; left.splice(at, 1); } }
+  return (2 * hit) / (pa.length + pb.length);
+}
+
+function shelfSuggest(q) {
+  if (!q.trim()) return [...S.shelf].sort((x, y) => x.brand.localeCompare(y.brand)).slice(0, 8);
+  return S.shelf
+    .map((m) => ({ m, score: Math.max(...[m.brand, m.salt || "", ...(m.aliases || [])].map((n) => similarity(q, n))) }))
+    .filter((x) => x.score >= 0.35)
+    .sort((x, y) => y.score - x.score)
+    .slice(0, 6)
+    .map((x) => x.m);
+}
+
+function renameRow(btn, v, box, patch) {
+  const itemId = btn.dataset.rename;
+  const wrap = document.createElement("div");
+  wrap.className = "combo";
+  wrap.innerHTML = `<input class="combo-in" value="${esc(btn.dataset.heard)}" placeholder="Type a medicine name" autocomplete="off">
+    <div class="combo-menu" role="listbox"></div>`;
+  btn.replaceWith(wrap);
+  const input = $("input", wrap);
+  const menu = $(".combo-menu", wrap);
+  let options = [];
+  let at = 0;
+
+  const choose = async (opt) => {
+    if (!opt) return;
+    if (opt.id) return patch(itemId, { medicine_id: opt.id });
+    try {
+      const form = /syrup|syp/i.test(opt.name) ? "syrup" : /cap/i.test(opt.name) ? "capsule" : "tablet";
+      const m = await api("POST", "/api/shelf/medicines", { brand: opt.name, form });
+      S.shelf = await api("GET", "/api/shelf");
+      toast(`${m.brand} added to the shelf with 0 stock. The pharmacist will see it as "to order".`);
+      patch(itemId, { medicine_id: m.id });
+    } catch (e) { toast(e.message); }
+  };
+  const render = () => {
+    const q = input.value.trim();
+    const found = shelfSuggest(q);
+    const exact = found.some((m) => m.brand.toLowerCase() === q.toLowerCase());
+    options = found.map((m) => ({ id: m.id, name: m.brand, note: `${m.stock} in stock` }));
+    if (q.length >= 2 && !exact) options.push({ id: null, name: q, note: "not on the shelf: add it with 0 stock, to be ordered" });
+    at = Math.min(at, Math.max(options.length - 1, 0));
+    menu.innerHTML = options.map((o, k) => `<button type="button" class="combo-opt ${k === at ? "on" : ""} ${o.id ? "" : "add"}" data-k="${k}">
+      <b>${o.id ? "" : "+ Add "}${esc(o.name)}</b><span>${esc(o.note)}</span></button>`).join("")
+      || '<div class="combo-empty">Type a name</div>';
+    $$(".combo-opt", menu).forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); choose(options[Number(b.dataset.k)]); }));
+  };
+  input.oninput = () => { at = 0; render(); };
+  input.onkeydown = (e) => {
+    if (e.key === "ArrowDown") { at = Math.min(at + 1, options.length - 1); render(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { at = Math.max(at - 1, 0); render(); e.preventDefault(); }
+    else if (e.key === "Enter") { e.preventDefault(); choose(options[at]); }
+    else if (e.key === "Escape") draft(v, box);
+  };
+  input.onblur = () => setTimeout(() => { if (document.body.contains(wrap)) draft(v, box); }, 150);
+  input.focus();
+  input.select();
+  render();
+}
+
 function rxRow(i) {
   const name = i.brand || i.heard || "?";
   const sel = (field, opts, val) => `<select data-item="${i.id}" data-field="${field}" class="${val ? "" : "missing"}"><option value="">${field}?</option>${opts.map((o) => `<option ${o === val ? "selected" : ""}>${o}</option>`).join("")}</select>`;
   return `<div class="rx ${i.status}">
-    <div class="row" style="flex-wrap:nowrap">${medPhoto(i)}<div style="min-width:0"><div class="name">${esc(name)}</div>
+    <div class="row" style="flex-wrap:nowrap">${medPhoto(i)}<div style="min-width:0"><button type="button" class="name name-edit" data-rename="${i.id}" data-heard="${esc(i.brand || i.heard || "")}" title="Change medicine">${esc(name)}<span class="pen">${icon("edit")}</span></button>
       ${i.evidence ? `<div class="heard">Heard: "${esc(i.evidence)}"</div>` : i.heard && i.heard.toLowerCase() !== name.toLowerCase() ? `<div class="heard">Heard: "${esc(i.heard)}"</div>` : ""}
       ${i.flag_reason ? `<div class="flag">${esc(i.flag_reason)}</div>` : ""}</div>
       <span class="spacer"></span><span class="badge ${i.status}">${i.status}</span><button class="icon-btn" data-del="${i.id}" title="Remove">${icon("x")}</button></div>

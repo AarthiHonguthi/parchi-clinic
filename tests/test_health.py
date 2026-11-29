@@ -80,5 +80,5 @@ def test_empty_model_env_falls_back_to_default(monkeypatch):
 
 
 def test_demo_data_is_not_empty(client):
-    assert len(client.get("/api/queue").json()) == 2
+    assert len(client.get("/api/queue").json()) == 3  # Shanti, Ramesh, Trishna (Telugu)
     assert len(client.get("/api/pharmacy/packing").json()) == 1

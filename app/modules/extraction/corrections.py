@@ -17,7 +17,7 @@ from app.modules.extraction import dose as dose_parser
 from app.modules.extraction.rules import STOP, mentions
 from app.modules.shelf.interfaces import Match, normalise
 
-NOT_UNDERSTOOD = "samjha nahi, dobara boliye"
+NOT_UNDERSTOOD = 'Didn\'t catch that. Try again, for example "Dolo nahi, Crocin".'
 
 # Between two names: the first is wrong, the second is right.
 _REPLACE = re.compile(r"\b(nahi|nahin|nai|mat|jagah|badle|bajaye|bajay|instead|hata ke|hatake)\b")
@@ -77,7 +77,7 @@ def parse(text: str, rows: list[dict], match: Callable[[str], Match]) -> Plan:
         found = _row_for(heard, rows, match)
         if len(found) > 1:
             names = ", ".join(_name(r) for r in found)
-            return None, f'"{heard}" se do dawai milti hain ({names}). Poora naam boliye.'
+            return None, f'"{heard}" matches two medicines ({names}). Say the full name.'
         return (found[0], None) if found else (None, None)
 
     # Replace with a second name: "Dolo nahi, Crocin teeno time"
@@ -89,7 +89,7 @@ def parse(text: str, rows: list[dict], match: Callable[[str], Match]) -> Plan:
             if err:
                 return Plan(message=err)
             if not row:
-                return Plan(message=f"{h1.title()} is parchi mein nahi hai.")
+                return Plan(message=f"{h1.title()} is not on this parchi.")
             op = {"op": "replace", "item_id": row["id"], "heard": h2.title()}
             return Plan([op | _fields(words(e2, None))])
 
@@ -105,7 +105,7 @@ def parse(text: str, rows: list[dict], match: Callable[[str], Match]) -> Plan:
     # Remove: "Cetzine hata do", "Cetzine nahi chahiye"
     if _REMOVE.search(rest):
         if not row:
-            return Plan(message=f"{heard.title()} is parchi mein nahi hai.")
+            return Plan(message=f"{heard.title()} is not on this parchi.")
         return Plan([{"op": "remove", "item_id": row["id"]}])
 
     # Replace with a name the shelf does not know: "Dolo nahi Augmentin"
@@ -126,7 +126,7 @@ def parse(text: str, rows: list[dict], match: Callable[[str], Match]) -> Plan:
         if _ADD.search(rest):
             return Plan([{"op": "add", "heard": heard.title()} | _fields(rest)])
         name = heard.title()
-        return Plan(message=f'{name} is parchi mein nahi hai. Jodna hai to "{name} bhi do" boliye.')
+        return Plan(message=f'{name} is not on this parchi. To add it, say "{name} bhi do".')
 
     # Set fields on an existing row: "Azithral teen din"
     changes = _fields(rest)

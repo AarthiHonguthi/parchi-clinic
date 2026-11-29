@@ -17,6 +17,10 @@ const when = (ts) => {
 };
 
 const ICONS = {
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M2 12s3.6-7 10-7c2 0 3.8.7 5.3 1.7M22 12s-3.6 7-10 7c-2 0-3.8-.7-5.3-1.7"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
@@ -88,7 +92,7 @@ async function api(method, path, body) {
 let KEYS = {};
 
 // A failed request means no internet only when the browser says it is offline; otherwise the server is down.
-const connectionMessage = () => (navigator.onLine ? "Server se connect nahi ho raha. Thodi der mein apne aap dobara koshish hogi." : "Internet nahi hai, baad mein sync hoga");
+const connectionMessage = () => (navigator.onLine ? "Can't reach the server. Retrying shortly." : "Offline. Changes will sync when the internet is back.");
 
 // Shown when the page cannot even load /api/health. Tries again every 5 seconds.
 function showConnectionError(where) {

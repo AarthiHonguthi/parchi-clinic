@@ -28,7 +28,7 @@ def visit_with(client, lines, phone="9876500011"):
 
 def test_seeded_clinic(client):
     shelf = client.get("/api/shelf").json()
-    assert len(shelf) == 12
+    assert len(shelf) == 14  # 12 demo medicines + aspirin and Alex syrup from the Telugu visit
     pan = next(m for m in shelf if m["brand"] == "Pan 40")
     assert pan["expired_stock"] == 10  # the expired batch is there, but not usable stock
     assert pan["stock"] == 60
@@ -131,7 +131,7 @@ def test_pharmacist_phrases(client):
     )
     r = client.post("/api/pharmacy/command", json={"text": "kal dekhenge"}).json()
     assert r["action"] is None
-    assert r["message"] == "samjha nahi, dobara boliye"
+    assert r["message"] == "Didn't catch that. Say it again."
 
 
 def test_final_transcript_keeps_voice_hints_from_live_clips(client):

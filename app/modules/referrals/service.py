@@ -125,15 +125,16 @@ def create(
         heard = parse(text)
         if not heard:
             raise ReferralError(
-                'Samjha nahi. Aise boliye: "isko district hospital refer kar do, <reason>"', 422
+                'Not understood. Try: "isko district hospital refer kar do, <reason>"',
+                422,
             )
         to_place = to_place or heard[0]
         reason = reason or heard[1]
     to_place, reason = (to_place or "").strip(), (reason or "").strip()
     if not to_place:
-        raise ReferralError("Kahan refer karna hai? Hospital ka naam boliye.", 422)
+        raise ReferralError("Where to refer? Say the hospital name.", 422)
     if not reason:
-        raise ReferralError("Refer karne ka reason boliye.", 422)
+        raise ReferralError("Say the reason for the referral.", 422)
     v = visits.visit(conn, visit_id)
     open_row = conn.execute(
         "SELECT id FROM referral WHERE visit_id = ? AND status = 'needs_consent'", (visit_id,)

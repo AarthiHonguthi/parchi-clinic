@@ -148,7 +148,7 @@ def test_voice_note_without_speech_to_text_is_marked(hook, monkeypatch):
     audio = {"id": "wamid.v", "from": "91" + PHONE, "type": "audio", "audio": {"id": "m1"}}
     post(hook, [audio])
     got = replies(hook, pid)
-    assert [m["text"] for m in got] == ["(Voice note aaya, saaf nahi suna)"]
+    assert [m["text"] for m in got] == ["(Voice note received, could not hear it clearly)"]
     assert got[0]["payload"]["via"] == "whatsapp_voice"
 
 

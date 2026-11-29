@@ -144,14 +144,19 @@ def check(
     if medicine_id is None:
         if match_status == "yellow":
             return "yellow", "Confirm medicine", qty
-        return "red", "Stock mein nahi hai (not on shelf)", qty
+        return "red", "Not on shelf", qty
+    med = shelf.medicine(conn, medicine_id)
+    if qty and med and med.get("form") == "syrup":
+        qty = 1  # one bottle covers a course; doses are spoonfuls, not bottles
     stock = shelf.stock_by_medicine(conn).get(medicine_id, {"usable": 0, "expired": 0})
-    if stock["usable"] <= 0:
-        reason = "Expired, do not give" if stock["expired"] > 0 else "Stock khatam (out of stock)"
-        return "red", reason, qty
+    if stock["usable"] <= 0 and stock["expired"] > 0:
+        return "red", "Expired, do not give", qty
     missing = [name for name, val in (("dose", dose), ("days", days)) if not val]
     if missing:
         return "yellow", f"Missing {' and '.join(missing)}", qty
+    if stock["usable"] <= 0:
+        # On the shelf list but none left (or newly added): the same as "rest pending", all of it.
+        return "green", "None in stock, to be ordered", qty
     if qty and qty > stock["usable"]:
         return "green", f"Only {stock['usable']} in stock, rest pending", qty
     return "green", None, qty

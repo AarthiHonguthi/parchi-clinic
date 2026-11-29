@@ -299,6 +299,52 @@
           "qty": 18
         }
       ]
+    },
+    {
+      "brand": "Aspirin 325",
+      "salt": "Aspirin",
+      "strength": "325 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "round",
+      "hex": "#f8f8f5",
+      "price_paise": 100,
+      "reorder_level": 30,
+      "aliases": [
+        "aspirin",
+        "asprin",
+        "disprin"
+      ],
+      "batches": [
+        {
+          "batch_no": "AS-2510",
+          "expiry": "2027-10-31",
+          "qty": 150
+        }
+      ]
+    },
+    {
+      "brand": "Alex Syrup",
+      "salt": "Dextromethorphan + Chlorpheniramine + Phenylephrine",
+      "strength": "100 ml",
+      "form": "syrup",
+      "colour": "laal",
+      "shape": "bottle",
+      "hex": "#9b3b2a",
+      "price_paise": 11800,
+      "reorder_level": 5,
+      "aliases": [
+        "alex",
+        "alex cough syrup",
+        "alix"
+      ],
+      "batches": [
+        {
+          "batch_no": "AX-2509",
+          "expiry": "2027-03-31",
+          "qty": 20
+        }
+      ]
     }
   ]
 }

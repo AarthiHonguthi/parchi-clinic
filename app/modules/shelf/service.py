@@ -2,6 +2,7 @@ import json
 import sqlite3
 
 from app import config
+from app.db import transaction
 from app.modules.shelf.matcher import Candidate, candidate
 
 
@@ -82,3 +83,46 @@ def candidates(conn: sqlite3.Connection) -> list[Candidate]:
         candidate(r["id"], r["brand"], r["salt"], json.loads(r["aliases"]))
         for r in conn.execute("SELECT * FROM medicine WHERE clinic_id = ?", (config.CLINIC_ID,))
     ]
+
+
+class ShelfError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+FORMS = ("tablet", "capsule", "syrup", "sachet", "injection", "drops", "cream")
+NEW_REORDER_LEVEL = 5  # below this it shows on the pharmacist's low-stock list: "to order"
+
+
+def add_medicine(conn: sqlite3.Connection, brand: str, form: str, actor: str) -> dict:
+    """A medicine the doctor prescribed that the clinic does not stock yet. It starts with no
+    stock, so it shows as "to order"; the pharmacist adds a batch when it arrives."""
+    brand = " ".join(brand.split())
+    if not 2 <= len(brand) <= 60:
+        raise ShelfError("Write the medicine name (2 to 60 letters)", 422)
+    if form not in FORMS:
+        raise ShelfError(f"Form must be one of: {', '.join(FORMS)}", 422)
+    same = conn.execute(
+        "SELECT id FROM medicine WHERE clinic_id = ? AND lower(brand) = lower(?)",
+        (config.CLINIC_ID, brand),
+    ).fetchone()
+    if same:
+        raise ShelfError(f"{brand} is already on the shelf", 409)
+    with transaction(conn):
+        mid = conn.execute(
+            """INSERT INTO medicine (clinic_id, brand, salt, form, reorder_level, aliases)
+               VALUES (?, ?, '', ?, ?, '[]')""",
+            (config.CLINIC_ID, brand, form, NEW_REORDER_LEVEL),
+        ).lastrowid
+        conn.execute(
+            """INSERT INTO audit (clinic_id, actor, action, entity, after)
+               VALUES (?, ?, 'add_medicine', ?, ?)""",
+            (
+                config.CLINIC_ID,
+                actor,
+                f"medicine:{mid}",
+                json.dumps({"brand": brand, "form": form}),
+            ),
+        )
+    return next(m for m in medicines(conn) if m["id"] == mid)

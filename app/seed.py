@@ -121,9 +121,10 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
             _visit(conn, pid, ids, v, "given", when)
         for p in people.get("more_patients", []):
             by_phone[p["phone"]] = conn.execute(
-                """INSERT INTO patient (clinic_id, phone, name, age, sex, consent_at, created_at)
-                   VALUES (?,?,?,?,?,datetime('now','-90 days'),datetime('now','-90 days'))""",
-                (C, p["phone"], p["name"], p["age"], p["sex"]),
+                """INSERT INTO patient (clinic_id, phone, name, age, sex, language, consent_at,
+                   created_at)
+                   VALUES (?,?,?,?,?,?,datetime('now','-90 days'),datetime('now','-90 days'))""",
+                (C, p["phone"], p["name"], p["age"], p["sex"], p.get("language", "hi")),
             ).lastrowid
         today = people.get("today", {})
         for phone in today.get("queued", []):

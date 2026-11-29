@@ -426,7 +426,7 @@ def _label(op: dict, rows: dict[int, dict], match) -> str:
     if op["op"] in ("replace", "add"):
         m = match(op["heard"])
         target = m.brand or op["heard"]
-        note = "" if m.status == "green" else " (shelf pe pakka nahi, row check karein)"
+        note = "" if m.status == "green" else " (not sure it is on the shelf, check the row)"
         if op["op"] == "replace":
             return f"{name} → {target}{', ' + extra if extra else ''}{note}"
         return f"Jodega: {target}{', ' + extra if extra else ''}{note}"
