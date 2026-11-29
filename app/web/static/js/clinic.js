@@ -102,7 +102,7 @@ async function loadReal() {
 }
 let REAL_NAMES = new Set();
 const isReal = (name) => REAL_NAMES.has((name || "").toLowerCase());
-const realTag = (name) => (isReal(name) ? `<span class="badge real">${icon("play")} Real recording</span>` : "");
+const realTag = (name) => (isReal(name) ? `<span class="badge real" title="Real doctor-patient recording">${icon("play")}<span>Real recording</span></span>` : "");
 async function markReal() {
   REAL_NAMES = new Set((await loadReal()).map((x) => x.patient.toLowerCase()));
 }

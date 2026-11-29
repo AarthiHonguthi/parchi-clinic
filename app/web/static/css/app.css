@@ -469,3 +469,11 @@ tr.real td:first-child { box-shadow: inset 3px 0 0 #2ab3c8; }
 .real-ic { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; color: #fff; flex: none;
   background: linear-gradient(135deg, #216fb3, #2ab3c8); box-shadow: 0 8px 20px #216fb344; }
 .real-ic svg.i { width: 20px; height: 20px; fill: currentColor; }
+
+/* Consult page: the side column must shrink to its track, never push under the draft. */
+.g-consult { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); }
+.g-consult > *, .g-consult .grid, .g-consult .card { min-width: 0; }
+.g-consult .item .t { min-width: 0; }
+.g-consult .item .t b, .g-consult .item .t .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.g-consult .item .badge.real { display: none; }  /* the aqua row marks it in the narrow queue; the header has the label */
+.g-consult p, .g-consult .muted { overflow-wrap: anywhere; }
