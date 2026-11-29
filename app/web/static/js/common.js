@@ -41,6 +41,7 @@ const ICONS = {
   shelf: '<path d="M3 3h18v5H3zM5 8v13h14V8M10 13h4"/>',
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
   message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
@@ -73,6 +74,9 @@ async function api(method, path, body) {
   }
   const res = await fetch(path, opts);
   const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+  if (res.status === 401 && location.pathname === "/clinic") {
+    location.replace(`/login?role=${encodeURIComponent((location.hash.slice(1).split("/")[0]) || "")}`);
+  }
   if (!res.ok) {
     const err = new Error(typeof data?.detail === "string" ? data.detail : data?.error || res.statusText);
     err.status = res.status;

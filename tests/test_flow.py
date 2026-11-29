@@ -155,3 +155,28 @@ def test_final_transcript_keeps_voice_hints_from_live_clips(client):
     assert [ln["text"] for ln in lines] == ["Haan bataiye, kya hua?", "Mujhe do din se bukhar hai"]
     assert lines[0]["vp"] == doc and lines[1]["vp"] == pat
     assert [ln["speaker"] for ln in lines] == ["Doctor", "Patient"]
+
+
+def test_history_and_parchi_link(client, anon):
+    # Farida's approved visit (seed) is given, so the patient gets a parchi link.
+    packing = client.get("/api/pharmacy/packing").json()
+    vid = packing[0]["id"]
+    pid = packing[0]["patient_id"]
+    client.post(f"/api/pharmacy/{vid}/give", json={"request_id": "hist-1"})
+    h = client.get(f"/api/patients/{pid}/history").json()
+    assert [v["id"] for v in h["visits"]][0] == vid
+    assert "transcript" not in h["visits"][0]
+    page = client.get(h["visits"][0]["parchi"])
+    assert page.status_code == 200 and "Glycomet 500" in page.text
+    link = h["visits"][0]["patient_link"]
+    assert anon.get(link).status_code == 200  # the patient needs no sign-in
+    assert anon.get(link[:-3] + "xyz").status_code == 404  # tampered link
+    msgs = client.get(f"/api/messages/{pid}").json()["messages"]
+    assert any(m["kind"] == "pdf" for m in msgs)
+
+
+def test_compounder_cannot_open_medical_history(anon):
+    anon.post(
+        "/api/auth/login", json={"role": "compounder", "staff_id": "CMP-001", "password": "x"}
+    )
+    assert anon.get("/api/patients/1/history").status_code == 403

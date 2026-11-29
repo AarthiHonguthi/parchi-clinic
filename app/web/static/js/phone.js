@@ -14,6 +14,11 @@ function bubble(m, n) {
       <button class="speed" data-play="${n}" data-rate="0.8" title="Slower">0.8×</button></div>
       <div class="vn-text">${esc(m.text)}</div><time>${time(m.created_at)}</time></div>`;
   }
+  if (m.kind === "pdf") {
+    return `<div class="b"><a class="doc" href="${esc(m.payload.url)}" target="_blank" rel="noopener">
+      <span class="doc-ic">PDF</span><span><b>${esc(m.payload.name || "Parchi.pdf")}</b><span class="muted" style="display:block;font-size:12px">Tap to open · valid 7 days</span></span></a>
+      <div style="font-size:13px;margin-top:6px">${esc(m.text)}</div><time>${time(m.created_at)}</time></div>`;
+  }
   if (m.kind === "photos") {
     return `<div class="b"><b>${esc(m.text)}</b>${m.payload.items.map((i) => `<div class="med"><span class="packet">${i.packet_no}</span>${medPhoto(i)}
       <div><b>${esc(i.brand)}</b> <span class="muted">× ${i.qty ?? ""}</span><div class="muted" style="font-size:12px">${esc(i.line)}</div></div></div>`).join("")}<time>${time(m.created_at)}</time></div>`;

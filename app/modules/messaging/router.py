@@ -1,7 +1,8 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app.db import session
+from app.modules.auth.interfaces import require
 from app.modules.messaging import service
 
 router = APIRouter(prefix="/api/messages", tags=["messaging"])
@@ -17,7 +18,7 @@ def patients():
         return service.patients(conn)
 
 
-@router.get("/outbox/{visit_id}")
+@router.get("/outbox/{visit_id}", dependencies=[Depends(require("doctor", "pharmacist"))])
 def outbox_status(visit_id: int):
     """WhatsApp delivery for a visit: in_app (no keys), pending, sent or failed with a reason."""
     with session() as conn:

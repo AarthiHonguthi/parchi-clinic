@@ -1,34 +1,304 @@
 {
-  "clinic": {"name": "Anil Clinic & Medical", "doctor_name": "Dr. Anil", "address": "Main Bazaar, near bus stand"},
+  "clinic": {
+    "name": "Anil Clinic & Medical",
+    "doctor_name": "Dr. Anil",
+    "address": "Main Bazaar, near bus stand"
+  },
   "staff": [
-    {"name": "Dr. Anil", "role": "doctor"},
-    {"name": "Ramu", "role": "compounder"},
-    {"name": "Suresh", "role": "pharmacist"}
+    {
+      "name": "Dr. Anil",
+      "role": "doctor",
+      "login": "DR-001"
+    },
+    {
+      "name": "Ramu",
+      "role": "compounder",
+      "login": "CMP-001"
+    },
+    {
+      "name": "Suresh",
+      "role": "pharmacist",
+      "login": "PH-001"
+    }
   ],
   "medicines": [
-    {"brand": "Dolo 650", "salt": "Paracetamol", "strength": "650 mg", "form": "tablet", "colour": "safed", "shape": "round", "hex": "#f7f6f2", "price_paise": 200, "reorder_level": 30,
-     "aliases": ["dolo", "dollo"], "batches": [{"batch_no": "D-2511", "expiry": "2027-08-31", "qty": 120}]},
-    {"brand": "Azithral 500", "salt": "Azithromycin", "strength": "500 mg", "form": "tablet", "colour": "safed", "shape": "oblong", "hex": "#fbfbfb", "price_paise": 2400, "reorder_level": 10,
-     "aliases": ["azithral", "azee", "azithromycin"], "batches": [{"batch_no": "A-2503", "expiry": "2027-01-31", "qty": 12}]},
-    {"brand": "Cetzine 10", "salt": "Cetirizine", "strength": "10 mg", "form": "tablet", "colour": "safed", "shape": "small", "hex": "#ffffff", "price_paise": 200, "reorder_level": 20,
-     "aliases": ["cetzine", "setzine", "sets in"], "batches": [{"batch_no": "C-2409", "expiry": "2026-12-31", "qty": 40}, {"batch_no": "C-2506", "expiry": "2027-09-30", "qty": 100}]},
-    {"brand": "Pan 40", "salt": "Pantoprazole", "strength": "40 mg", "form": "tablet", "colour": "peeli", "shape": "oval", "hex": "#f2d64b", "price_paise": 700, "reorder_level": 20,
-     "aliases": ["pan 40", "pan forty", "pan chalis"], "batches": [{"batch_no": "P-2207", "expiry": "2026-10-31", "qty": 10}, {"batch_no": "P-2504", "expiry": "2027-11-30", "qty": 60}]},
-    {"brand": "Pan-D", "salt": "Pantoprazole + Domperidone", "strength": "40 mg + 30 mg", "form": "capsule", "colour": "laal-peeli", "shape": "capsule", "hex": "#e8b04a", "price_paise": 1100, "reorder_level": 15,
-     "aliases": ["pan d", "pand"], "batches": [{"batch_no": "PD-2505", "expiry": "2027-05-31", "qty": 40}]},
-    {"brand": "Amoxyclav 625", "salt": "Amoxicillin + Clavulanic acid", "strength": "625 mg", "form": "tablet", "colour": "safed", "shape": "oblong", "hex": "#f4f4ee", "price_paise": 2000, "reorder_level": 10,
-     "aliases": ["amoxyclav", "amoxy clav"], "batches": [{"batch_no": "AX-2506", "expiry": "2027-06-30", "qty": 30}]},
-    {"brand": "Amlokind 5", "salt": "Amlodipine", "strength": "5 mg", "form": "tablet", "colour": "safed", "shape": "small", "hex": "#fbfbf7", "price_paise": 200, "reorder_level": 30,
-     "aliases": ["amlokind", "amlo"], "batches": [{"batch_no": "M-2502", "expiry": "2027-06-30", "qty": 90}]},
-    {"brand": "Montair LC", "salt": "Montelukast + Levocetirizine", "strength": "10 mg + 5 mg", "form": "tablet", "colour": "gulabi", "shape": "oval", "hex": "#f3b7c6", "price_paise": 1500, "reorder_level": 10,
-     "aliases": ["montair", "montair lc"], "batches": [{"batch_no": "L-2502", "expiry": "2027-02-28", "qty": 15}]},
-    {"brand": "Crocin 500", "salt": "Paracetamol", "strength": "500 mg", "form": "tablet", "colour": "safed", "shape": "round", "hex": "#fafafa", "price_paise": 200, "reorder_level": 20,
-     "aliases": ["crocin", "krosin"], "batches": [{"batch_no": "R-2504", "expiry": "2027-05-31", "qty": 80}]},
-    {"brand": "ORS", "salt": "Oral rehydration salts", "strength": "21 g sachet", "form": "sachet", "colour": "narangi", "shape": "sachet", "hex": "#f7a14a", "price_paise": 2000, "reorder_level": 10,
-     "aliases": ["ors", "o r s", "electral"], "batches": [{"batch_no": "O-2506", "expiry": "2027-12-31", "qty": 25}]},
-    {"brand": "Glycomet 500", "salt": "Metformin", "strength": "500 mg", "form": "tablet", "colour": "safed", "shape": "round", "hex": "#f5f5f0", "price_paise": 200, "reorder_level": 40,
-     "aliases": ["glycomet", "metformin"], "batches": [{"batch_no": "G-2505", "expiry": "2027-07-31", "qty": 100}]},
-    {"brand": "Zifi 200", "salt": "Cefixime", "strength": "200 mg", "form": "tablet", "colour": "safed", "shape": "oblong", "hex": "#fdfdf8", "price_paise": 1000, "reorder_level": 10,
-     "aliases": ["zifi", "cefixime"], "batches": [{"batch_no": "Z-2508", "expiry": "2027-08-31", "qty": 18}]}
+    {
+      "brand": "Dolo 650",
+      "salt": "Paracetamol",
+      "strength": "650 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "round",
+      "hex": "#f7f6f2",
+      "price_paise": 200,
+      "reorder_level": 30,
+      "aliases": [
+        "dolo",
+        "dollo"
+      ],
+      "batches": [
+        {
+          "batch_no": "D-2511",
+          "expiry": "2027-08-31",
+          "qty": 120
+        }
+      ]
+    },
+    {
+      "brand": "Azithral 500",
+      "salt": "Azithromycin",
+      "strength": "500 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "oblong",
+      "hex": "#fbfbfb",
+      "price_paise": 2400,
+      "reorder_level": 10,
+      "aliases": [
+        "azithral",
+        "azee",
+        "azithromycin"
+      ],
+      "batches": [
+        {
+          "batch_no": "A-2503",
+          "expiry": "2027-01-31",
+          "qty": 12
+        }
+      ]
+    },
+    {
+      "brand": "Cetzine 10",
+      "salt": "Cetirizine",
+      "strength": "10 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "small",
+      "hex": "#ffffff",
+      "price_paise": 200,
+      "reorder_level": 20,
+      "aliases": [
+        "cetzine",
+        "setzine",
+        "sets in"
+      ],
+      "batches": [
+        {
+          "batch_no": "C-2409",
+          "expiry": "2026-12-31",
+          "qty": 40
+        },
+        {
+          "batch_no": "C-2506",
+          "expiry": "2027-09-30",
+          "qty": 100
+        }
+      ]
+    },
+    {
+      "brand": "Pan 40",
+      "salt": "Pantoprazole",
+      "strength": "40 mg",
+      "form": "tablet",
+      "colour": "peeli",
+      "shape": "oval",
+      "hex": "#f2d64b",
+      "price_paise": 700,
+      "reorder_level": 20,
+      "aliases": [
+        "pan 40",
+        "pan forty",
+        "pan chalis"
+      ],
+      "batches": [
+        {
+          "batch_no": "P-2207",
+          "expiry": "2026-10-31",
+          "qty": 10
+        },
+        {
+          "batch_no": "P-2504",
+          "expiry": "2027-11-30",
+          "qty": 60
+        }
+      ]
+    },
+    {
+      "brand": "Pan-D",
+      "salt": "Pantoprazole + Domperidone",
+      "strength": "40 mg + 30 mg",
+      "form": "capsule",
+      "colour": "laal-peeli",
+      "shape": "capsule",
+      "hex": "#e8b04a",
+      "price_paise": 1100,
+      "reorder_level": 15,
+      "aliases": [
+        "pan d",
+        "pand"
+      ],
+      "batches": [
+        {
+          "batch_no": "PD-2505",
+          "expiry": "2027-05-31",
+          "qty": 40
+        }
+      ]
+    },
+    {
+      "brand": "Amoxyclav 625",
+      "salt": "Amoxicillin + Clavulanic acid",
+      "strength": "625 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "oblong",
+      "hex": "#f4f4ee",
+      "price_paise": 2000,
+      "reorder_level": 10,
+      "aliases": [
+        "amoxyclav",
+        "amoxy clav"
+      ],
+      "batches": [
+        {
+          "batch_no": "AX-2506",
+          "expiry": "2027-06-30",
+          "qty": 30
+        }
+      ]
+    },
+    {
+      "brand": "Amlokind 5",
+      "salt": "Amlodipine",
+      "strength": "5 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "small",
+      "hex": "#fbfbf7",
+      "price_paise": 200,
+      "reorder_level": 30,
+      "aliases": [
+        "amlokind",
+        "amlo"
+      ],
+      "batches": [
+        {
+          "batch_no": "M-2502",
+          "expiry": "2027-06-30",
+          "qty": 90
+        }
+      ]
+    },
+    {
+      "brand": "Montair LC",
+      "salt": "Montelukast + Levocetirizine",
+      "strength": "10 mg + 5 mg",
+      "form": "tablet",
+      "colour": "gulabi",
+      "shape": "oval",
+      "hex": "#f3b7c6",
+      "price_paise": 1500,
+      "reorder_level": 10,
+      "aliases": [
+        "montair",
+        "montair lc"
+      ],
+      "batches": [
+        {
+          "batch_no": "L-2502",
+          "expiry": "2027-02-28",
+          "qty": 15
+        }
+      ]
+    },
+    {
+      "brand": "Crocin 500",
+      "salt": "Paracetamol",
+      "strength": "500 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "round",
+      "hex": "#fafafa",
+      "price_paise": 200,
+      "reorder_level": 20,
+      "aliases": [
+        "crocin",
+        "krosin"
+      ],
+      "batches": [
+        {
+          "batch_no": "R-2504",
+          "expiry": "2027-05-31",
+          "qty": 80
+        }
+      ]
+    },
+    {
+      "brand": "ORS",
+      "salt": "Oral rehydration salts",
+      "strength": "21 g sachet",
+      "form": "sachet",
+      "colour": "narangi",
+      "shape": "sachet",
+      "hex": "#f7a14a",
+      "price_paise": 2000,
+      "reorder_level": 10,
+      "aliases": [
+        "ors",
+        "o r s",
+        "electral"
+      ],
+      "batches": [
+        {
+          "batch_no": "O-2506",
+          "expiry": "2027-12-31",
+          "qty": 25
+        }
+      ]
+    },
+    {
+      "brand": "Glycomet 500",
+      "salt": "Metformin",
+      "strength": "500 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "round",
+      "hex": "#f5f5f0",
+      "price_paise": 200,
+      "reorder_level": 40,
+      "aliases": [
+        "glycomet",
+        "metformin"
+      ],
+      "batches": [
+        {
+          "batch_no": "G-2505",
+          "expiry": "2027-07-31",
+          "qty": 100
+        }
+      ]
+    },
+    {
+      "brand": "Zifi 200",
+      "salt": "Cefixime",
+      "strength": "200 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "oblong",
+      "hex": "#fdfdf8",
+      "price_paise": 1000,
+      "reorder_level": 10,
+      "aliases": [
+        "zifi",
+        "cefixime"
+      ],
+      "batches": [
+        {
+          "batch_no": "Z-2508",
+          "expiry": "2027-08-31",
+          "qty": 18
+        }
+      ]
+    }
   ]
 }

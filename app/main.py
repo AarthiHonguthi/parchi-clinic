@@ -3,12 +3,15 @@ import contextlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import db, seed
 from app.config import key_status
+from app.modules.auth.interfaces import require
+from app.modules.auth.router import router as auth
+from app.modules.documents.router import router as documents
 from app.modules.extraction.router import router as speech
 from app.modules.messaging.router import router as messaging
 from app.modules.shelf.router import router as shelf
@@ -37,7 +40,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Parchi Clinic", lifespan=lifespan)
 
-for r in (visits, speech, shelf, pharmacy, messaging):
+for r in (auth, visits, speech, shelf, pharmacy, messaging, documents):
     app.include_router(r)
 
 app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
@@ -70,7 +73,7 @@ def health():
     }
 
 
-@app.get("/api/demo-script")
+@app.get("/api/demo-script", dependencies=[Depends(require("doctor"))])
 def demo_script():
     return seed.demo_script()
 
@@ -78,6 +81,11 @@ def demo_script():
 @app.get("/")
 def landing():
     return FileResponse(WEB / "index.html")
+
+
+@app.get("/login")
+def login_page():
+    return FileResponse(WEB / "login.html")
 
 
 @app.get("/clinic")

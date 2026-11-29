@@ -529,3 +529,14 @@ def use_final_transcript(conn: sqlite3.Connection, visit_id: int, segments: list
             (json.dumps(lines, ensure_ascii=False), visit_id),
         )
     return len(lines)
+
+
+def history(conn: sqlite3.Connection, patient_id: int) -> list[dict]:
+    """Every approved or given visit, newest first."""
+    patient(conn, patient_id)
+    rows = conn.execute(
+        """SELECT id FROM visit WHERE patient_id = ? AND state IN ('approved', 'given')
+           ORDER BY COALESCE(approved_at, created_at) DESC""",
+        (patient_id,),
+    ).fetchall()
+    return [visit(conn, r["id"]) for r in rows]

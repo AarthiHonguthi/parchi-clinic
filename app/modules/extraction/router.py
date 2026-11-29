@@ -1,11 +1,12 @@
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.db import session
+from app.modules.auth.interfaces import require
 from app.modules.extraction import words
 from app.modules.shelf import interfaces as shelf
 from app.modules.visits import interfaces as visits
@@ -21,7 +22,7 @@ DOSE_HINT = (
 )
 
 
-@router.post("/transcribe")
+@router.post("/transcribe", dependencies=[Depends(require("doctor", "pharmacist"))])
 async def transcribe(audio: Annotated[UploadFile, File()], hint: Annotated[str, Form()] = ""):
     """Audio is held in memory only and dropped after this call. Nothing is written to disk."""
     data = await audio.read()
@@ -60,7 +61,7 @@ class PhoneText(BaseModel):
     text: str
 
 
-@router.post("/phone")
+@router.post("/phone", dependencies=[Depends(require("compounder"))])
 def phone(body: PhoneText):
     return {"phone": words.spoken_phone(body.text)}
 
@@ -85,14 +86,14 @@ async def _segments(audio: UploadFile, hint: str) -> list[dict] | JSONResponse:
         return JSONResponse(status_code=503, content={"error": str(exc)})
 
 
-@router.post("/whole")
+@router.post("/whole", dependencies=[Depends(require("doctor"))])
 async def whole(audio: Annotated[UploadFile, File()], hint: Annotated[str, Form()] = ""):
     """An uploaded recording (mp3, m4a, wav...) as sentences. Audio is never stored."""
     out = await _segments(audio, hint)
     return out if isinstance(out, JSONResponse) else {"segments": out}
 
 
-@router.post("/final/{visit_id}")
+@router.post("/final/{visit_id}", dependencies=[Depends(require("doctor"))])
 async def final(visit_id: int, audio: Annotated[UploadFile, File()]):
     """At Done conversation: the full recording again, on the accurate model, replaces the clips."""
     out = await _segments(audio, "")

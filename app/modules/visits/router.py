@@ -1,8 +1,11 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.db import session
+from app.modules.auth.interfaces import require
+from app.modules.documents import interfaces as documents
 from app.modules.extraction import interfaces as extraction
+from app.modules.messaging import interfaces as messaging
 from app.modules.visits import service
 from app.modules.visits.service import VisitError
 
@@ -57,7 +60,7 @@ class NewItem(BaseModel):
     days: int | None = Field(default=None, ge=1, le=365)
 
 
-@router.post("/patients/register")
+@router.post("/patients/register", dependencies=[Depends(require("compounder"))])
 def register(body: Register):
     phone = (
         body.phone
@@ -72,39 +75,39 @@ def register(body: Register):
     return out
 
 
-@router.post("/patients/{patient_id}/consent")
+@router.post("/patients/{patient_id}/consent", dependencies=[Depends(require("compounder"))])
 def consent(patient_id: int, body: Consent):
     return _run(service.record_consent, patient_id, body.yes)
 
 
-@router.get("/patients/{patient_id}/last")
+@router.get("/patients/{patient_id}/last", dependencies=[Depends(require("compounder", "doctor"))])
 def last(patient_id: int):
     return _run(service.last_prescription, patient_id)
 
 
-@router.post("/patients/{patient_id}/queue")
+@router.post("/patients/{patient_id}/queue", dependencies=[Depends(require("compounder"))])
 def enqueue(patient_id: int):
     return _run(service.enqueue, patient_id)
 
 
-@router.get("/queue")
+@router.get("/queue", dependencies=[Depends(require("compounder", "doctor"))])
 def queue():
     return _run(service.queue)
 
 
-@router.get("/visits/{visit_id}")
+@router.get("/visits/{visit_id}", dependencies=[Depends(require("doctor"))])
 def get_visit(visit_id: int):
     v = _run(service.visit, visit_id)
     v["last"] = _run(service.last_prescription, v["patient_id"], visit_id)
     return v
 
 
-@router.post("/visits/{visit_id}/start")
+@router.post("/visits/{visit_id}/start", dependencies=[Depends(require("doctor"))])
 def start(visit_id: int):
     return _run(service.start, visit_id)
 
 
-@router.post("/visits/{visit_id}/lines")
+@router.post("/visits/{visit_id}/lines", dependencies=[Depends(require("doctor"))])
 def add_line(visit_id: int, body: Line):
     return _run(
         service.add_line,
@@ -118,46 +121,69 @@ def add_line(visit_id: int, body: Line):
     )
 
 
-@router.patch("/visits/{visit_id}/lines/{index}")
+@router.patch("/visits/{visit_id}/lines/{index}", dependencies=[Depends(require("doctor"))])
 def edit_line(visit_id: int, index: int, body: LineEdit):
     return _run(service.edit_line, visit_id, index, body.text, body.speaker, body.delete)
 
 
-@router.post("/visits/{visit_id}/end")
+@router.post("/visits/{visit_id}/end", dependencies=[Depends(require("doctor"))])
 def end(visit_id: int):
     return _run(service.end, visit_id)
 
 
-@router.post("/visits/{visit_id}/same-as-last")
+@router.post("/visits/{visit_id}/same-as-last", dependencies=[Depends(require("doctor"))])
 def same_as_last(visit_id: int):
     return _run(service.same_as_last, visit_id)
 
 
-@router.patch("/visits/{visit_id}/items/{item_id}")
+@router.patch("/visits/{visit_id}/items/{item_id}", dependencies=[Depends(require("doctor"))])
 def update_item(visit_id: int, item_id: int, body: ItemChange):
     return _run(service.update_item, visit_id, item_id, body.model_dump(exclude_unset=True))
 
 
-@router.delete("/visits/{visit_id}/items/{item_id}")
+@router.delete("/visits/{visit_id}/items/{item_id}", dependencies=[Depends(require("doctor"))])
 def remove_item(visit_id: int, item_id: int):
     return _run(service.remove_item, visit_id, item_id)
 
 
-@router.post("/visits/{visit_id}/items")
+@router.post("/visits/{visit_id}/items", dependencies=[Depends(require("doctor"))])
 def add_item(visit_id: int, body: NewItem):
     return _run(service.add_item, visit_id, body.medicine_id, body.dose, body.timing, body.days)
 
 
-@router.post("/visits/{visit_id}/approve")
+@router.post("/visits/{visit_id}/approve", dependencies=[Depends(require("doctor"))])
 def approve(visit_id: int):
     return _run(service.approve, visit_id)
 
 
-@router.get("/stats")
+@router.get("/stats", dependencies=[Depends(require("compounder", "doctor"))])
 def stats():
     return _run(service.stats)
 
 
-@router.get("/patients")
+@router.get("/patients", dependencies=[Depends(require())])
 def patients():
     return _run(service.patients_list)
+
+
+@router.get(
+    "/patients/{patient_id}/history",
+    dependencies=[Depends(require("doctor", "pharmacist"))],
+)
+def history(patient_id: int):
+    """Full medical history: every approved visit, its medicines, its parchi, and replies."""
+
+    def build(conn, pid):
+        visits_out = []
+        for v in service.history(conn, pid):
+            v.pop("transcript", None)  # the record, not the raw conversation
+            v["parchi"] = f"/api/visits/{v['id']}/parchi"
+            v["patient_link"] = documents.prescription_link(v["id"])
+            visits_out.append(v)
+        return {
+            "patient": service.patient(conn, pid),
+            "visits": visits_out,
+            "replies": messaging.replies(conn, pid),
+        }
+
+    return _run(build, patient_id)
