@@ -32,6 +32,7 @@ class Line(BaseModel):
     speaker: str = "auto"  # labelled from the words; "Doctor"/"Patient" forces it
     text: str
     unclear: bool = False
+    voiceprint: list[float] | None = Field(default=None, max_length=1024)
 
 
 class LineEdit(BaseModel):
@@ -103,7 +104,7 @@ def start(visit_id: int):
 
 @router.post("/visits/{visit_id}/lines")
 def add_line(visit_id: int, body: Line):
-    return _run(service.add_line, visit_id, body.speaker, body.text, body.unclear)
+    return _run(service.add_line, visit_id, body.speaker, body.text, body.unclear, body.voiceprint)
 
 
 @router.patch("/visits/{visit_id}/lines/{index}")

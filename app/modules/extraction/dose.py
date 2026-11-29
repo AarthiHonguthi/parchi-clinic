@@ -53,3 +53,29 @@ def slots_per_day(dose: str | None) -> int | None:
 def quantity(dose: str | None, days: int | None) -> int | None:
     per_day = slots_per_day(dose)
     return per_day * days if per_day and days else None
+
+
+SLOT_WORDS = {"subah", "shaam", "sham", "raat", "dopahar", "morning", "night", "afternoon"}
+KNOWN_AFTER_SLOT = {
+    "shaam", "sham", "raat", "dopahar", "aur", "ko", "mein", "me", "ek", "do", "teen", "char",
+    "chaar", "paanch", "panch", "khane", "khaane", "khana", "khali", "khaali", "sone", "ke", "se",
+    "pehle", "baad", "din", "days", "day", "lena", "lijiye", "le", "bhi", "tak", "and", "after",
+    "before", "food", "night", "evening", "one", "two", "three", "five", "tablet", "goli",
+}  # fmt: skip
+
+
+def uncertain(text: str) -> bool:
+    """A one-slot dose next to an unknown word was probably misheard.
+
+    "subah jam" (Whisper's take on "subah shaam") reads as 1-0-0 with full confidence; this
+    catches it so the row is never shown green.
+    """
+    d = parse(text)
+    if d.dose not in ("1-0-0", "0-1-0", "0-0-1"):
+        return False
+    toks = re.findall(r"[a-z0-9]+", text.lower())
+    for i, tok in enumerate(toks[:-1]):
+        nxt = toks[i + 1]
+        if tok in SLOT_WORDS and not nxt.isdigit() and nxt not in KNOWN_AFTER_SLOT:
+            return True
+    return False

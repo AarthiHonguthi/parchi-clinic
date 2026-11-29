@@ -1,0 +1,6 @@
+# Optional: tell doctor and patient apart by voice (pyannote, runs locally, free).
+# Large download (PyTorch). Not needed for the app to run.
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements-voice.txt
+pyannote.audio
+soundfile
