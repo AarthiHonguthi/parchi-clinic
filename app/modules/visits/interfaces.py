@@ -5,6 +5,7 @@ import sqlite3
 from app.modules.visits import service
 
 __all__ = [
+    "enqueue",
     "history",
     "patient",
     "use_final_transcript",
@@ -49,3 +50,8 @@ def history(conn: sqlite3.Connection, patient_id: int) -> list[dict]:
 
 def patient(conn: sqlite3.Connection, patient_id: int) -> dict:
     return service.patient(conn, patient_id)
+
+
+def enqueue(conn: sqlite3.Connection, patient_id: int) -> dict:
+    """Put a consented patient in the doctor's queue (opens its own transaction)."""
+    return service.enqueue(conn, patient_id)

@@ -13,6 +13,7 @@ ROLE_FOR = [
         "compounder",
     ),
     (r"^/api/pharmacy/|^/api/shelf/ledger", "pharmacist"),
+    (r"^/api/schedule", "compounder"),
 ]
 
 

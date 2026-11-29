@@ -14,6 +14,7 @@ from app.modules.auth.router import router as auth
 from app.modules.documents.router import router as documents
 from app.modules.extraction.router import router as speech
 from app.modules.messaging.router import router as messaging
+from app.modules.schedule.router import router as schedule
 from app.modules.shelf.router import router as shelf
 from app.modules.stock.router import router as pharmacy
 from app.modules.visits.router import router as visits
@@ -40,7 +41,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Parchi Clinic", lifespan=lifespan)
 
-for r in (auth, visits, speech, shelf, pharmacy, messaging, documents):
+for r in (auth, visits, speech, shelf, pharmacy, messaging, documents, schedule):
     app.include_router(r)
 
 app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")

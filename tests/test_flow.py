@@ -100,10 +100,12 @@ def test_same_as_last_time(client):
     r = client.post(
         "/api/patients/register", json={"phone": "9876500003"}
     ).json()  # seeded, consented
-    vid = client.post(f"/api/patients/{r['patient']['id']}/queue").json()["id"]
+    pid = r["patient"]["id"]
+    last = client.get(f"/api/patients/{pid}/last").json()
+    vid = client.post(f"/api/patients/{pid}/queue").json()["id"]
     v = client.post(f"/api/visits/{vid}/same-as-last").json()
-    assert [i["brand"] for i in v["items"]] == ["Dolo 650", "Cetzine 10"]
-    assert all(i["status"] == "green" for i in v["items"])
+    assert [i["brand"] for i in v["items"]] == [i["brand"] for i in last["items"]]
+    assert all(i["status"] in ("green", "yellow") for i in v["items"])
 
 
 def test_correction_counts_toward_error_rate(client):

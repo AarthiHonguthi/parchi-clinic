@@ -9,12 +9,12 @@ const LAST_RX = /pichli baar|pichhli baar|pichli bar|last time|pehle kya diya/i;
 const ROLES = {
   compounder: {
     title: "Compounder", tint: "t-blue", icon: "userPlus", blurb: "Front desk: registers patients and asks for consent.",
-    nav: [["dashboard", "Dashboard", "home"], ["register", "Register patient", "userPlus"], ["patients", "Patients", "users"]],
+    nav: [["dashboard", "Dashboard", "home"], ["schedule", "Schedule", "calendar"], ["register", "Register patient", "userPlus"], ["patients", "Patients", "users"]],
     voice: null, // the compounder types; voice is for the doctor and pharmacist
   },
   doctor: {
     title: "Doctor", tint: "t-brand", icon: "steth", blurb: "Talks to the patient, checks the draft, approves.",
-    nav: [["dashboard", "Dashboard", "home"], ["consult", "Consultation", "steth"], ["patients", "Patients", "users"], ["shelf", "Clinic shelf", "shelf"]],
+    nav: [["dashboard", "Dashboard", "home"], ["schedule", "Schedule", "calendar"], ["consult", "Consultation", "steth"], ["patients", "Patients", "users"], ["shelf", "Clinic shelf", "shelf"]],
     voice: ["Start the next consultation", "consult"],
   },
   pharmacist: {
@@ -43,7 +43,9 @@ function go(page, extra = {}) {
 function shell() {
   const r = ROLES[S.role];
   $("#nav").innerHTML = r.nav.map(([id, label, ic]) => `<a data-page="${id}" class="${S.page === id ? "on" : ""}">${icon(ic)}<span>${label}</span><span class="count" data-count="${id}" hidden></span></a>`).join("");
-  $$("#nav a").forEach((a) => (a.onclick = () => go(a.dataset.page)));
+  $$("#nav a").forEach((a) => (a.onclick = () => { document.body.classList.remove("nav-open"); go(a.dataset.page); }));
+  $("#menu").onclick = () => document.body.classList.toggle("nav-open");
+  $("#backdrop").onclick = () => document.body.classList.remove("nav-open");
   $("#who").innerHTML = `${avatar(staffName(S.role))}<div style="min-width:0"><b>${esc(staffName(S.role))}</b><span class="muted">${r.title} · ${esc(S.me?.staff_id || "")}</span></div>
     <button class="icon-btn" id="switch" title="Sign out" style="margin-left:auto">${icon("logout")}</button>`;
   $("#switch").onclick = async () => {
@@ -74,9 +76,10 @@ function counts(map) {
 
 async function draw() {
   shell();
+  view().classList.toggle("wide", S.page === "schedule");
   const pages = {
-    compounder: { dashboard: compounderHome, register: registerPage, patients: patientsPage },
-    doctor: { dashboard: doctorHome, consult: consultPage, patients: patientsPage, shelf: shelfPage, patient: patientPage },
+    compounder: { dashboard: compounderHome, schedule: schedulePage, register: registerPage, patients: patientsPage },
+    doctor: { dashboard: doctorHome, schedule: schedulePage, consult: consultPage, patients: patientsPage, shelf: shelfPage, patient: patientPage },
     pharmacist: { dashboard: pharmacistHome, packing: packingPage, shelf: shelfPage, ledger: ledgerPage, patient: patientPage },
   }[S.role];
   try { await (pages[S.page] || pages.dashboard)(); } catch (e) { view().innerHTML = `<div class="card empty">${icon("alert")}${esc(e.message)}</div>`; }
@@ -194,12 +197,19 @@ async function patientsPage() {
 
 async function patientPage() {
   if (!S.patientId) return go("patients");
-  const h = await api("GET", `/api/patients/${S.patientId}/history`);
+  const [h, people] = await Promise.all([api("GET", `/api/patients/${S.patientId}/history`), api("GET", "/api/patients")]);
+  // Same order as the Patients list, so Previous / Next walks through it.
+  const at = people.findIndex((x) => x.id === S.patientId);
+  const prev = people[at - 1];
+  const next = people[at + 1];
   const p = h.patient;
   $("#page-title").textContent = "Patient record";
   const meds = h.visits.reduce((a, v) => a + v.items.length, 0);
   view().innerHTML = `<div class="grid" style="gap:18px">
-    <div class="row"><button class="btn sm ghost" id="back">← All patients</button></div>
+    <div class="row"><button class="btn sm ghost" id="back">← All patients</button><span class="spacer"></span>
+      <span class="muted">${at + 1} of ${people.length}</span>
+      <button class="btn sm ghost" id="prev" ${prev ? "" : "disabled"} title="${esc(prev?.name || "")}">‹ Previous</button>
+      <button class="btn sm" id="next" ${next ? "" : "disabled"} title="${esc(next?.name || "")}">Next patient ›</button></div>
     <div class="card"><div class="row" style="flex-wrap:nowrap">${avatar(p.name || p.phone)}
       <div><h2 style="font-size:20px">${esc(p.name || "Unnamed")}</h2>
       <div class="muted">${esc([p.age, p.sex].filter(Boolean).join(" · "))} · ${esc(p.phone)} · consent ${p.consent_at ? "given " + esc(p.consent_at.slice(0, 10)) : "not given"}</div></div></div></div>
@@ -215,6 +225,8 @@ async function patientPage() {
         ${h.replies.length ? h.replies.slice().reverse().map((m) => `<div class="item"><div class="t"><b>${esc(m.text)}</b><span class="muted">${when(m.created_at)}</span></div></div>`).join("") : empty("message", "No replies.")}</div>
     </div></div>`;
   $("#back").onclick = () => go("patients");
+  if (prev) $("#prev").onclick = () => go("patient", { patientId: prev.id });
+  if (next) $("#next").onclick = () => go("patient", { patientId: next.id });
   $$("[data-copy]").forEach((b) => (b.onclick = async () => {
     const url = location.origin + b.dataset.copy;
     try { await navigator.clipboard.writeText(url); toast("Patient link copied. It works for 7 days."); } catch { window.prompt("Copy this link:", url); }
@@ -585,7 +597,250 @@ async function ledgerPage() {
       <td class="num" style="font-weight:700;color:${r.delta < 0 ? "var(--red-strong)" : "var(--green)"}">${r.delta > 0 ? "+" : ""}${r.delta}</td></tr>`).join("")}</table></div>`;
 }
 
+// ---------- schedule (doctor and compounder) ----------
+/* Google-Calendar-style week view in the clinic's colours. */
+const HOUR_FROM = 7;
+const HOUR_TO = 22; // last row is 9 PM
+let ROW = 48; // px per hour; recalculated to fit the window, like Google Calendar
+const KIND = { new: ["New", "k-new"], follow_up: ["Follow-up", "k-follow"], review: ["Review", "k-review"] };
+const day0 = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const sunday = (d) => addDays(day0(d), -day0(d).getDay());
+const sameDay = (a, b) => day0(a).getTime() === day0(b).getTime();
+const hm = (d) => d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/* "9:30am", "10am", like Google */
+const gtime = (d) => {
+  const h = d.getHours() % 12 || 12;
+  const m = d.getMinutes();
+  return `${h}${m ? ":" + String(m).padStart(2, "0") : ""}${d.getHours() < 12 ? "am" : "pm"}`;
+};
+const hourLabel = (h) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
+
+async function schedulePage() {
+  const C = S.cal || (S.cal = { day: day0(new Date()), view: matchMedia("(max-width: 700px)").matches ? "day" : "week", month: day0(new Date()) });
+  const first = C.view === "week" ? sunday(C.day) : day0(C.day);
+  const days = Array.from({ length: C.view === "week" ? 7 : 1 }, (_, i) => addDays(first, i));
+  const [items, dayList] = await Promise.all([
+    api("GET", `/api/schedule?start=${encodeURIComponent(first.toISOString())}&end=${encodeURIComponent(addDays(first, days.length).toISOString())}`),
+    api("GET", `/api/schedule?start=${encodeURIComponent(day0(C.day).toISOString())}&end=${encodeURIComponent(addDays(day0(C.day), 1).toISOString())}`),
+  ]);
+  const canBook = S.role === "compounder";
+  const now = new Date();
+  const title = days.length > 1 && days[0].getMonth() !== days[6].getMonth()
+    ? `${days[0].toLocaleDateString("en-IN", { month: "short" })} – ${days[6].toLocaleDateString("en-IN", { month: "short", year: "numeric" })}`
+    : C.day.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  const cols = `56px repeat(${days.length}, minmax(0, 1fr))`;
+  // Hour height fills the window: the whole clinic day fits on a big screen, phones scroll.
+  ROW = innerWidth <= 700 ? 56 : Math.max(36, Math.min(96, Math.floor((innerHeight - 270) / (HOUR_TO - HOUR_FROM))));
+  view().innerHTML = `<div class="sched">
+    <div class="card gcal">
+      <div class="gcal-bar">
+        <button class="btn sm ghost" id="s-today">Today</button>
+        <button class="icon-btn" id="s-prev" aria-label="Previous">‹</button><button class="icon-btn" id="s-next" aria-label="Next">›</button>
+        <h2>${title}</h2>
+        <span class="spacer"></span>
+        <span class="legend">${Object.values(KIND).map(([l, c]) => `<span class="lg ${c}">${l}</span>`).join("")}</span>
+        <div class="seg"><button data-v="day" class="${C.view === "day" ? "on" : ""}">Day</button><button data-v="week" class="${C.view === "week" ? "on" : ""}">Week</button></div>
+        ${canBook ? `<button class="btn sm" id="s-new">+ New</button>` : ""}
+      </div>
+      <div class="gcal-head" style="grid-template-columns:${cols}">
+        <div class="gcal-tz">GMT+5:30</div>
+        ${days.map((d) => `<div class="gcal-dh ${sameDay(d, now) ? "today" : ""}">
+          <span>${d.toLocaleDateString("en-IN", { weekday: "short" }).toUpperCase()}</span><b>${d.getDate()}</b></div>`).join("")}
+      </div>
+      <div class="gcal-scroll" id="s-scroll">
+        <div class="gcal-grid" style="grid-template-columns:${cols};height:${(HOUR_TO - HOUR_FROM) * ROW}px;--row:${ROW}px">
+          <div class="gcal-hours">${Array.from({ length: HOUR_TO - HOUR_FROM }, (_, i) => `<div style="height:${ROW}px"><span>${i ? hourLabel(HOUR_FROM + i) : ""}</span></div>`).join("")}</div>
+          ${days.map((d, di) => `<div class="gcal-col ${sameDay(d, now) ? "today" : ""}" data-day="${di}">
+            ${layoutDay(items.filter((b) => sameDay(new Date(b.starts_at), d))).map(([b, lane, lanes]) => eventCard(b, lane, lanes)).join("")}
+            ${sameDay(d, now) && now.getHours() >= HOUR_FROM && now.getHours() < HOUR_TO ? `<div class="gcal-now" style="top:${((now.getHours() - HOUR_FROM) + now.getMinutes() / 60) * ROW}px"></div>` : ""}
+          </div>`).join("")}
+        </div>
+      </div>
+    </div>
+    <div class="sched-side">
+      <div class="card">${miniMonth(C)}</div>
+      <div class="card"><div class="card-h"><h2>${sameDay(C.day, now) ? "Today" : C.day.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}</h2>
+        <span class="badge">${dayList.filter((b) => b.status !== "cancelled").length}</span></div>
+        ${dayList.length ? dayList.map((b) => `<div class="item click" data-book="${b.id}">${avatar(b.name || b.phone, "sm")}
+          <div class="t"><b>${esc(b.name || b.phone)}</b><span class="muted">${esc(b.reason || KIND[b.kind][0])}</span></div><span class="spacer"></span>
+          <div style="text-align:right"><b style="font-size:13px">${gtime(new Date(b.starts_at))}</b><div>${statusBadge(b.status)}</div></div></div>`).join("") : empty("calendar", "No appointments.")}
+        ${canBook ? `<button class="btn" id="s-new2" style="width:100%;margin-top:12px">${icon("userPlus")} New appointment</button>` : ""}</div>
+    </div></div>`;
+
+  const shift = (n) => { C.day = addDays(C.day, n * (C.view === "week" ? 7 : 1)); C.month = C.day; schedulePage(); };
+  $("#s-prev").onclick = () => shift(-1);
+  $("#s-next").onclick = () => shift(1);
+  $("#s-today").onclick = () => { C.day = day0(new Date()); C.month = C.day; schedulePage(); };
+  $$(".gcal-bar [data-v]").forEach((b) => (b.onclick = () => { C.view = b.dataset.v; schedulePage(); }));
+  $$("[data-mday]").forEach((b) => (b.onclick = () => { C.day = new Date(Number(b.dataset.mday)); schedulePage(); }));
+  $$("[data-mmon]").forEach((b) => (b.onclick = () => { C.month = new Date(C.month.getFullYear(), C.month.getMonth() + Number(b.dataset.mmon), 1); schedulePage(); }));
+  $$(".gcal-dh").forEach((el, i) => (el.onclick = () => { C.day = days[i]; C.view = "day"; schedulePage(); }));
+  const all = [...items, ...dayList];
+  $$("[data-book]").forEach((el) => (el.onclick = (e) => { e.stopPropagation(); bookingModal(all.find((b) => b.id === Number(el.dataset.book))); }));
+  if (canBook) {
+    [$("#s-new"), $("#s-new2")].forEach((b) => b && (b.onclick = () => newBookingModal(new Date(Math.max(Date.now(), day0(C.day).getTime() + 10 * 3600e3)))));
+    $$(".gcal-col").forEach((col) => (col.onclick = (e) => {
+      if (e.target !== col) return;
+      const mins = Math.floor(((e.offsetY / ROW) * 60) / 15) * 15;
+      const when = addDays(first, Number(col.dataset.day));
+      when.setHours(HOUR_FROM, mins, 0, 0);
+      newBookingModal(when);
+    }));
+  }
+  // Open scrolled to the first upcoming appointment (or 8 AM), like Google opens near "now".
+  const starts = items.filter((b) => b.status !== "cancelled").map((b) => new Date(b.starts_at));
+  const firstAt = starts.filter((d) => d >= now).sort((a, b) => a - b)[0] || starts.sort((a, b) => a - b)[0];
+  const hour = firstAt ? firstAt.getHours() + firstAt.getMinutes() / 60 : 8;
+  $("#s-scroll").scrollTop = Math.max(0, (hour - HOUR_FROM - 1) * ROW);
+}
+
+function miniMonth(C) {
+  const m = new Date(C.month.getFullYear(), C.month.getMonth(), 1);
+  const start = sunday(m);
+  const weekStart = sunday(C.day);
+  const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i));
+  return `<div class="mm-h"><b>${m.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</b><span class="spacer"></span>
+    <button class="icon-btn" data-mmon="-1">‹</button><button class="icon-btn" data-mmon="1">›</button></div>
+    <div class="mm">${["S", "M", "T", "W", "T", "F", "S"].map((d) => `<span class="mm-d">${d}</span>`).join("")}
+    ${cells.map((d) => {
+      const inWeek = C.view === "week" && d >= weekStart && d < addDays(weekStart, 7);
+      return `<button class="mm-c ${d.getMonth() !== m.getMonth() ? "out" : ""} ${inWeek ? "wk" : ""} ${sameDay(d, C.day) ? "sel" : ""} ${sameDay(d, new Date()) ? "mm-today" : ""}" data-mday="${d.getTime()}">${d.getDate()}</button>`;
+    }).join("")}</div>`;
+}
+
+const statusBadge = (s) => ({ booked: '<span class="badge blue">Booked</span>', arrived: '<span class="badge yellow">Arrived</span>',
+  done: '<span class="badge green">Done</span>', no_show: '<span class="badge red">No-show</span>', cancelled: '<span class="badge">Cancelled</span>' })[s] || "";
+
+/* Overlapping events sit side by side, like Google Calendar. Returns [booking, lane, lanes]. */
+function layoutDay(list) {
+  const minVisual = (18 / ROW) * 60; // a short card is drawn at least this many minutes tall
+  const ev = list
+    .map((b) => { const s = new Date(b.starts_at).getTime(); return { b, s, e: s + Math.max(b.minutes, minVisual) * 60000 }; })
+    .sort((x, y) => x.s - y.s);
+  const out = [];
+  let group = [];
+  let groupEnd = 0;
+  const flush = () => {
+    const laneEnds = [];
+    const placed = group.map((g) => {
+      let lane = laneEnds.findIndex((end) => end <= g.s);
+      if (lane < 0) { lane = laneEnds.length; laneEnds.push(0); }
+      laneEnds[lane] = g.e;
+      return [g.b, lane];
+    });
+    placed.forEach(([b, lane]) => out.push([b, lane, laneEnds.length]));
+    group = [];
+  };
+  for (const g of ev) {
+    if (group.length && g.s >= groupEnd) flush();
+    group.push(g);
+    groupEnd = Math.max(groupEnd, g.e);
+  }
+  if (group.length) flush();
+  return out;
+}
+
+function eventCard(b, lane = 0, lanes = 1) {
+  const s = new Date(b.starts_at);
+  const e = new Date(s.getTime() + b.minutes * 60000);
+  const top = ((s.getHours() - HOUR_FROM) + s.getMinutes() / 60) * ROW;
+  const h = Math.max((b.minutes / 60) * ROW, 18);
+  const name = esc(b.name || b.phone);
+  const tip = esc(`${b.name || b.phone} · ${gtime(s)} – ${gtime(e)}${b.reason ? " · " + b.reason : ""}`);
+  // Google style: short events on one line ("Shanti Devi, 9:30am"), longer ones on two.
+  const body = h < 38
+    ? `<div class="gev-1"><b>${name}</b>, ${gtime(s)}</div>`
+    : `<b>${name}</b><span>${gtime(s)} – ${gtime(e)}</span>${h > 60 && b.reason ? `<span>${esc(b.reason)}</span>` : ""}`;
+  return `<div class="gev ${KIND[b.kind]?.[1] || "k-new"} st-${b.status}" data-book="${b.id}" style="top:${top + 1}px;height:${h - 2}px;left:calc(${(lane / lanes) * 100}% + 2px);width:calc(${100 / lanes}% - 6px);right:auto" title="${tip}">${body}</div>`;
+}
+
+function modal(html) {
+  const o = document.createElement("div");
+  o.className = "overlay";
+  o.innerHTML = `<div class="modal card">${html}</div>`;
+  o.onclick = (e) => { if (e.target === o) o.remove(); };
+  document.body.append(o);
+  return o;
+}
+
+function bookingModal(b) {
+  if (!b) return;
+  const s = new Date(b.starts_at);
+  const e = new Date(s.getTime() + b.minutes * 60000);
+  const comp = S.role === "compounder";
+  const o = modal(`<div class="card-h">${avatar(b.name || b.phone)}<div><h2>${esc(b.name || b.phone)}</h2>
+      <span class="muted">${esc([b.age, b.sex].filter(Boolean).join(" · "))} · ${esc(b.phone)}</span></div><span style="margin-left:auto">${statusBadge(b.status)}</span></div>
+    <div class="item">${icon("clock")}<div class="t"><b>${s.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}</b>
+      <span class="muted">${gtime(s)} – ${gtime(e)} · ${b.minutes} min</span></div></div>
+    <div class="item">${icon("clipboard")}<div class="t"><b>${esc(b.reason || "No reason given")}</b><span class="muted">${KIND[b.kind]?.[0] || ""}</span></div></div>
+    <div class="row" style="margin-top:16px;justify-content:flex-end">
+      ${comp && b.status === "booked" ? `<button class="btn sm ghost" data-st="no_show">No-show</button><button class="btn sm ghost" data-st="cancelled">Cancel</button><button class="btn sm" data-st="arrived">${icon("check")} Arrived</button>` : ""}
+      ${!comp ? `<button class="btn sm ghost" id="m-rec">Open record</button>` : ""}
+      ${!comp && b.visit_id && ["arrived"].includes(b.status) ? `<button class="btn sm" id="m-consult">${icon("steth")} Open consultation</button>` : ""}
+      <button class="btn sm ghost" id="m-close">Close</button></div>`);
+  $("#m-close", o).onclick = () => o.remove();
+  $$("[data-st]", o).forEach((btn) => (btn.onclick = async () => {
+    try {
+      await api("POST", `/api/schedule/${b.id}/status`, { status: btn.dataset.st });
+      toast(btn.dataset.st === "arrived" ? "Marked arrived and sent to the doctor's queue" : "Updated");
+      o.remove();
+      schedulePage();
+    } catch (err) { toast(err.message); }
+  }));
+  if ($("#m-rec", o)) $("#m-rec", o).onclick = () => { o.remove(); go("patient", { patientId: b.patient_id }); };
+  if ($("#m-consult", o)) $("#m-consult", o).onclick = () => { o.remove(); go("consult", { visitId: b.visit_id }); };
+}
+
+async function newBookingModal(when) {
+  const people = await api("GET", "/api/patients");
+  const t = new Date(when);
+  t.setMinutes(Math.round(t.getMinutes() / 15) * 15, 0, 0);
+  const o = modal(`<div class="card-h"><h2>New appointment</h2></div>
+    <label>Patient</label><select id="b-p">${people.map((p) => `<option value="${p.id}">${esc(p.name || "Unnamed")} · ${esc(p.phone)}</option>`).join("")}</select>
+    <p class="muted" style="margin:6px 0 0">New patient? Register them first under Register patient.</p>
+    <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px">
+      <div><label>Date</label><input type="date" id="b-d" value="${ymd(t)}"></div>
+      <div><label>Time</label><input type="time" id="b-t" step="900" value="${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}"></div>
+      <div><label>Duration</label><select id="b-m">${[10, 15, 20, 30, 45, 60].map((m) => `<option value="${m}" ${m === 15 ? "selected" : ""}>${m} min</option>`).join("")}</select></div>
+      <div><label>Type</label><select id="b-k">${Object.entries(KIND).map(([k, [l]]) => `<option value="${k}">${l}</option>`).join("")}</select></div>
+    </div>
+    <label>Reason</label><input id="b-r" placeholder="e.g. BP review, fever follow-up">
+    <div class="auth-error" id="b-err" hidden></div>
+    <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn ghost" id="b-cancel">Cancel</button><button class="btn" id="b-save">Book</button></div>`);
+  $("#b-cancel", o).onclick = () => o.remove();
+  $("#b-save", o).onclick = async () => {
+    const start = new Date(`${$("#b-d", o).value}T${$("#b-t", o).value}`);
+    try {
+      await api("POST", "/api/schedule", {
+        patient_id: Number($("#b-p", o).value), starts_at: start.toISOString(), minutes: Number($("#b-m", o).value),
+        kind: $("#b-k", o).value, reason: $("#b-r", o).value || null,
+      });
+      o.remove();
+      toast("Appointment booked");
+      S.cal.day = day0(start);
+      schedulePage();
+    } catch (err) { const e = $("#b-err", o); e.textContent = err.message; e.hidden = false; }
+  };
+}
+
 // ---------- start ----------
+let resizeTimer;
+addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (S.page === "schedule" && !document.querySelector(".overlay")) schedulePage(); }, 200);
+});
+
+addEventListener("hashchange", () => {
+  const [, page] = location.hash.slice(1).split("/");
+  if (S.role && page && page !== S.page && ROLES[S.role].nav.concat([["patient"]]).some(([id]) => id === page)) {
+    if (S.rec) { S.rec(); S.rec = null; }
+    S.page = page;
+    draw();
+  }
+});
+
 (async function init() {
   addEventListener("online", () => { flushQueue(draw); draw(); });
   addEventListener("offline", () => shell());

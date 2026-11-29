@@ -282,3 +282,69 @@ async function flushQueue(after) {
   toast(`Synced ${q.length} offline line(s)`);
   after?.();
 }
+
+// ---------- themed dropdowns ----------
+/* Every <select> becomes a themed dropdown. The real <select> stays in the page (hidden) and
+   receives the value and a "change" event, so existing screens work unchanged. */
+function enhanceSelect(sel) {
+  if (sel.dataset.dd || sel.multiple) return;
+  sel.dataset.dd = "1";
+  const wrap = document.createElement("div");
+  wrap.className = "dd";
+  wrap.style.cssText = sel.style.cssText;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "dd-btn";
+  btn.setAttribute("aria-haspopup", "listbox");
+  const menu = document.createElement("div");
+  menu.className = "dd-menu";
+  menu.setAttribute("role", "listbox");
+  menu.hidden = true;
+  sel.after(wrap);
+  wrap.append(sel, btn, menu);
+  sel.hidden = true;
+  if (sel.id) btn.id = sel.id + "-dd";
+
+  const label = () => {
+    const o = sel.options[sel.selectedIndex];
+    const text = o && o.text.trim() ? o.text : "Select";
+    btn.innerHTML = `<span class="${o && o.value ? "" : "dd-ph"}">${esc(text)}</span><svg class="i dd-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>`;
+    btn.classList.toggle("missing", sel.classList.contains("missing") && !sel.value);
+  };
+  const close = () => { menu.hidden = true; wrap.classList.remove("open"); };
+  const choose = (i) => {
+    sel.selectedIndex = i;
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    label();
+    close();
+    btn.focus();
+  };
+  const open = () => {
+    document.querySelectorAll(".dd.open").forEach((d) => d !== wrap && d.querySelector(".dd-menu") && (d.querySelector(".dd-menu").hidden = true, d.classList.remove("open")));
+    menu.innerHTML = [...sel.options].map((o, i) => `<div class="dd-opt ${i === sel.selectedIndex ? "on" : ""} ${o.value ? "" : "dd-ph"}" role="option" data-i="${i}" tabindex="-1">
+      <span>${esc(o.text.trim() || "Select")}</span>${i === sel.selectedIndex && o.value ? '<svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>' : ""}</div>`).join("");
+    menu.hidden = false;
+    wrap.classList.add("open");
+    menu.querySelectorAll(".dd-opt").forEach((el) => (el.onclick = () => choose(Number(el.dataset.i))));
+    (menu.querySelector(".dd-opt.on") || menu.querySelector(".dd-opt"))?.focus();
+  };
+  btn.onclick = () => (menu.hidden ? open() : close());
+  wrap.addEventListener("keydown", (e) => {
+    const opts = [...menu.querySelectorAll(".dd-opt")];
+    const at = opts.indexOf(document.activeElement);
+    if (e.key === "Escape") { close(); btn.focus(); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (menu.hidden) return open();
+      const next = Math.max(0, Math.min(opts.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)));
+      opts[next]?.focus();
+    } else if ((e.key === "Enter" || e.key === " ") && at >= 0) { e.preventDefault(); choose(at); }
+  });
+  document.addEventListener("click", (e) => { if (!wrap.contains(e.target)) close(); });
+  sel.addEventListener("change", label);
+  label();
+}
+
+new MutationObserver(() => document.querySelectorAll("select:not([data-dd])").forEach(enhanceSelect))
+  .observe(document.documentElement, { childList: true, subtree: true });
+document.addEventListener("DOMContentLoaded", () => document.querySelectorAll("select").forEach(enhanceSelect));
