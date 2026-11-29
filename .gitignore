@@ -1,0 +1,16 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+*.db
+*.sqlite
+data/
+node_modules/
+.DS_Store
+
+# private, not for GitHub
+demo/
+docs/*
+!docs/engineering/
+activity*.md
+act*.md

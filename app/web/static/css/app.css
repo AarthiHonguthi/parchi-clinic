@@ -1,0 +1,10 @@
+:root { --bg: #f7f6f2; --ink: #1c1c1a; --brand: #0f6b5c; --warn: #a86b00; --line: #e2e0d8; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+header { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+h1 { margin: 0 0 8px; font-size: 20px; color: var(--brand); }
+nav { display: flex; gap: 8px; }
+nav button { flex: 1; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font: inherit; }
+nav button.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+#keys { padding: 8px 16px; font-size: 13px; color: var(--warn); }
+main { padding: 16px; }
