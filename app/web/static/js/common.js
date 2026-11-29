@@ -177,15 +177,7 @@ function listenOnce(seconds = 4.5) {
 // ---------- voice out ----------
 async function speak(text, rate = 1) {
   if (!text) return;
-  try {
-    const res = await fetch("/api/messages/tts?text=" + encodeURIComponent(text));
-    if (res.ok) {
-      const audio = new Audio(URL.createObjectURL(await res.blob()));
-      audio.playbackRate = rate;
-      await audio.play();
-      return;
-    }
-  } catch { /* fall back to the browser's voice */ }
+  // The browser's own voice: free, works offline, no paid text-to-speech service.
   if (!window.speechSynthesis) return toast("This browser cannot speak");
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);

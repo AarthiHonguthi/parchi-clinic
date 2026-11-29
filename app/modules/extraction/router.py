@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from app.db import session
 from app.modules.extraction import words
 from app.modules.shelf import interfaces as shelf
-from app.providers import groq, sarvam
+from app.providers import groq
 from app.providers.base import ProviderUnavailable
 
 router = APIRouter(prefix="/api/speech", tags=["speech"])
@@ -29,20 +29,12 @@ async def transcribe(audio: Annotated[UploadFile, File()], hint: Annotated[str, 
         names = ", ".join(shelf.names_for_hint(conn))
     name = audio.filename or "chunk.webm"
     whisper_hint = f"{DOSE_HINT} {hint} Dawai: {names}".strip()
-    errors = []
-    # Sarvam first (best on Hinglish dose words in our test), then Groq Whisper.
-    # The audio only lives in this request's memory and is never written to disk.
-    for provider in ("sarvam", "groq"):
-        try:
-            t = (
-                sarvam.transcribe(data, name)
-                if provider == "sarvam"
-                else groq.transcribe(data, name, whisper_hint)
-            )
-            return {"text": t.text, "unclear": t.unclear or not t.text, "provider": t.provider}
-        except ProviderUnavailable as exc:
-            errors.append(f"{provider}: {exc}")
-    return JSONResponse(status_code=503, content={"error": "; ".join(errors)})
+    try:
+        t = groq.transcribe(data, name, whisper_hint)
+    except ProviderUnavailable as exc:
+        # The page falls back to the browser's own speech recognition.
+        return JSONResponse(status_code=503, content={"error": str(exc)})
+    return {"text": t.text, "unclear": t.unclear or not t.text, "provider": t.provider}
 
 
 class PhoneText(BaseModel):

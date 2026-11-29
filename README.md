@@ -26,7 +26,7 @@ Setup with Meta's free test number:
 4. From that phone, send any message to the test business number once. Free-form messages (greeting, audio, list) are only allowed within 24 hours of the patient's last message; the template alone is allowed outside it.
 5. Put both values in `.env` and restart. `/api/health` shows `whatsapp: true`.
 
-Messages go through the outbox: the worker retries with backoff up to 5 times and never sends a step twice. `GET /api/messages/outbox/{visit_id}` shows `in_app`, `pending`, `sent` or `failed` with the reason. Without `SARVAM_API_KEY` the voice note goes as text. Meta can also report a 24-hour-window failure later through a webhook, which Parchi does not receive yet, so `sent` means Meta accepted the message.
+Messages go through the outbox: the worker retries with backoff up to 5 times and never sends a step twice. `GET /api/messages/outbox/{visit_id}` shows `in_app`, `pending`, `sent` or `failed` with the reason. The voice note's words go as a text message. Meta can also report a 24-hour-window failure later through a webhook, which Parchi does not receive yet, so `sent` means Meta accepted the message.
 
 ## Local dev
 
@@ -54,7 +54,7 @@ app/
     documents/       prescription PDF
     messaging/       patient voice note, photos, replies
     reminders/       dose reminders
-  providers/         Groq (speech-to-text, extraction), Sarvam (voice), with fallbacks
+  providers/         Groq (speech-to-text, extraction) and WhatsApp, with fallbacks
   worker/            outbox sender
   web/               HTML, CSS, JS for the three screens
 migrations/          SQL schema

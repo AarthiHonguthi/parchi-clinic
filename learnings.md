@@ -58,3 +58,9 @@ medicine that isn't on the shelf.
 **Decision / Learning:** Groq Whisper heard "subah shaam" as "Shabha, Shabha" and "teen din" as "teem din", even with dose words in the prompt. Sarvam `saaras:v3` in `translit` mode returned "subah shaam khane ke baad paanch din ... subah teen din" in Latin script. Speech-to-text order is now Sarvam, then Groq Whisper, then the browser. Also found: Groq no longer serves Llama 3.3 (extraction now `openai/gpt-oss-120b`), Sarvam retired `bulbul:v2` (now `bulbul:v3`, speaker `priya`).
 **Why:** the dose parser and shelf matcher read romanised Hinglish; Devanagari or misspelt dose words turn rows yellow.
 **Do / Don't:** re-test with real voices from a clinic, not only synthetic audio. Keep model names in config so a retired model is a one-line change.
+
+## 2026-11-29: No paid services: Sarvam removed
+**Context:** Sarvam's free credit dropped to Rs 100 and the team does not want to pay for anything.
+**Decision / Learning:** Sarvam is removed from the code. Speech-to-text is Groq Whisper (free tier), then the browser's recogniser. The patient voice note uses the browser's own Hindi voice. WhatsApp sends the voice note's words as text. Devanagari from browser speech or Whisper is converted to Latin Hinglish before matching.
+**Why:** zero cost for the hackathon and for judges. The Activity 2 prompt (already submitted) still names Sarvam Bulbul; the deck should say we moved to a free stack after testing.
+**Do / Don't:** don't add a paid provider without the team agreeing. Whisper is weaker on Hinglish dose words (seen live), so rows turn yellow more often: safe, but tune the hint and rule parser with real recordings.

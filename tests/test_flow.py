@@ -130,7 +130,3 @@ def test_pharmacist_phrases(client):
     r = client.post("/api/pharmacy/command", json={"text": "kal dekhenge"}).json()
     assert r["action"] is None
     assert r["message"] == "samjha nahi, dobara boliye"
-
-
-def test_tts_without_key_tells_page_to_fall_back(client):
-    assert client.get("/api/messages/tts", params={"text": "namaste"}).status_code == 503

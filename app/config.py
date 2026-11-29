@@ -21,17 +21,13 @@ CLINIC_ID = 1
 
 # Every provider is optional. A missing key switches that feature to its no-key fallback.
 PROVIDER_KEYS = {
-    "speech_to_text": "SARVAM_API_KEY|GROQ_API_KEY",
+    "speech_to_text": "GROQ_API_KEY",
     "extraction": "GROQ_API_KEY",
-    "text_to_speech": "SARVAM_API_KEY",
     "whatsapp": "WA_TOKEN+WA_PHONE_NUMBER_ID",  # "+" means all of, "|" means any of
 }
 
 GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
 GROQ_LLM_MODEL = os.getenv("GROQ_LLM_MODEL", "openai/gpt-oss-120b")
-SARVAM_STT_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v3")
-SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "bulbul:v3")
-SARVAM_SPEAKER = os.getenv("SARVAM_SPEAKER", "priya")
 
 
 def env(name: str) -> str:

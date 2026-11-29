@@ -12,7 +12,7 @@ import logging
 import sqlite3
 
 from app import config, db
-from app.providers import sarvam, whatsapp
+from app.providers import whatsapp
 from app.providers.base import ProviderUnavailable
 
 log = logging.getLogger("parchi.outbox")
@@ -51,15 +51,9 @@ def _save(conn: sqlite3.Connection, row_id: int, payload: dict) -> None:
 
 
 def _voice(to: str, text: str) -> str:
-    """Hindi voice note as an MP3 audio message. Without Sarvam, the same text as a message."""
-    try:
-        audio = sarvam.speak(text, codec="mp3")
-    except ProviderUnavailable:
-        whatsapp.send(whatsapp.text_message(to, text))
-        return "text"
-    media_id = whatsapp.upload_audio(audio, "audio/mpeg", "dawai.mp3")
-    whatsapp.send(whatsapp.audio_message(to, media_id))
-    return "audio"
+    """The voice note's words as a text message. No paid voice service is used (team decision)."""
+    whatsapp.send(whatsapp.text_message(to, text))
+    return "text"
 
 
 def deliver(conn: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:

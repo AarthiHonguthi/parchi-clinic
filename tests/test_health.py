@@ -1,5 +1,5 @@
 def test_health_with_no_keys(client, monkeypatch):
-    for k in ("SARVAM_API_KEY", "ANTHROPIC_API_KEY", "WA_TOKEN"):
+    for k in ("GROQ_API_KEY", "WA_TOKEN", "WA_PHONE_NUMBER_ID"):
         monkeypatch.delenv(k, raising=False)
     body = client.get("/api/health").json()
     assert body["db"] is True

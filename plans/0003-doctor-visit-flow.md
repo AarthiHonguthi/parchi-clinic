@@ -17,7 +17,7 @@ the server while any item is yellow or red, (3) every draft edit lands in `draft
 
 | # | Decision | Why | Rejected |
 |---|---|---|---|
-| D1 | Browser records in chunks, server sends each to `stt.transcribe()` | Live transcript, Sarvam primary, browser fallback | One upload at the end |
+| D1 | Browser records in chunks, server sends each to `stt.transcribe()` | Live transcript, Groq Whisper primary, browser fallback | One upload at the end |
 | D2 | Low STT confidence or quiet chunk: grey line "saaf nahi suna", tap to repeat | Noise handling from the prompt | Drop the line |
 | D3 | `llm.extract()` returns strict JSON; rule parser when no key | Schema output, no free text | Free-text parse |
 | D4 | Patient-only medicine mentions go to "patient mentioned" | Wrong-speaker rule | Include and flag |
@@ -31,7 +31,7 @@ the server while any item is yellow or red, (3) every draft edit lands in `draft
 | Visit state, consent, approve gate | `app/modules/visits` |
 | Speaker labels, extraction, corrections | `app/modules/extraction` + `app/providers/llm.py` |
 | Name matching | `app/modules/shelf` (via interfaces) |
-| STT / TTS | `app/providers/stt.py`, `app/providers/tts.py` |
+| STT | `app/providers/groq.py`, browser speech fallback |
 
 ## Safety and fallbacks
 
