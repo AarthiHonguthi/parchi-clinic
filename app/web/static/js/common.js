@@ -1,0 +1,216 @@
+"use strict";
+/* Shared helpers for the clinic dashboard and the patient-phone demo. */
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const rupees = (paise) => "₹" + (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const initials = (name) => String(name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+const AVATAR_COLOURS = ["#0f766e", "#2563eb", "#7c3aed", "#db2777", "#ea580c", "#0891b2", "#65a30d"];
+const avatar = (name, cls = "") => `<span class="avatar ${cls}" style="background:${AVATAR_COLOURS[[...String(name || "")].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLOURS.length]}">${esc(initials(name))}</span>`;
+const when = (ts) => {
+  if (!ts) return "";
+  const d = new Date(ts.replace(" ", "T") + "Z");
+  const days = Math.floor((Date.now() - d) / 86400000);
+  const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  return days <= 0 ? `Today, ${time}` : days === 1 ? "Yesterday" : `${days} days ago`;
+};
+
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
+  steth: '<path d="M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1"/><path d="M8 15v1a6 6 0 0 0 12 0v-4"/><circle cx="20" cy="10" r="2"/>',
+  pill: '<path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/>',
+  package: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12M7.5 4.3l9 5.1"/>',
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/>',
+  clipboard: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 12h6M9 16h6"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  checkCircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  alert: '<path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3Z"/><path d="M12 9v4M12 17h.01"/>',
+  target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  rupee: '<path d="M6 3h12M6 8h12M6 13l8.5 8M6 13h3a5 5 0 0 0 0-10"/>',
+  swap: '<path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>',
+  play: '<path d="M7 4v16l13-8z" fill="currentColor"/>',
+  phone: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>',
+  history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  volume: '<path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
+  shelf: '<path d="M3 3h18v5H3zM5 8v13h14V8M10 13h4"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  sparkle: '<path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"/>',
+  wifiOff: '<path d="M2 2l20 20M8.5 16.5a5 5 0 0 1 7 0M2 8.8a15 15 0 0 1 4.2-2.6M10.7 5.1A15 15 0 0 1 22 8.8M5 12.9a10 10 0 0 1 5.2-2.6M16.9 12.4a10 10 0 0 1 2.1 1.4M12 20h.01"/>',
+};
+const icon = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+
+function pill(m) {
+  if (!m || !m.brand) return '<span class="pill round" style="background:#e2e8ee"></span>';
+  return `<span class="pill ${esc(m.shape || "round")}" style="background:${esc(m.hex || "#eee")}" title="${esc(m.colour || "")}"></span>`;
+}
+const medPhoto = (m) => `<span class="med-photo">${pill(m)}</span>`;
+
+function toast(msg, ms = 2800) {
+  let t = $("#toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.append(t); }
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => (t.hidden = true), ms);
+}
+
+async function api(method, path, body) {
+  const opts = { method, headers: {} };
+  if (body instanceof FormData) opts.body = body;
+  else if (body !== undefined) {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+  if (!res.ok) {
+    const err = new Error(typeof data?.detail === "string" ? data.detail : data?.error || res.statusText);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+let KEYS = {};
+async function loadHealth() {
+  const h = await api("GET", "/api/health");
+  KEYS = h.keys || {};
+  return h;
+}
+
+// ---------- voice in ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const recorderType = () => ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || "";
+
+async function transcribeBlob(blob, hint = "") {
+  const fd = new FormData();
+  fd.append("audio", blob, blob.type.includes("mp4") ? "chunk.mp4" : "chunk.webm");
+  fd.append("hint", hint);
+  return api("POST", "/api/speech/transcribe", fd);
+}
+
+/* Continuous listening for a consultation. Groq when the key is set (short self-contained clips,
+   so each one is a valid file), else the browser's own recogniser. Returns a stop function. */
+function startListening(onLine) {
+  const stops = [];
+  let running = true;
+  if (KEYS.speech_to_text && navigator.mediaDevices && window.MediaRecorder) {
+    navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
+      stops.push(() => stream.getTracks().forEach((t) => t.stop()));
+      const loop = () => {
+        if (!running) return;
+        const rec = new MediaRecorder(stream, recorderType() ? { mimeType: recorderType() } : undefined);
+        const parts = [];
+        rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
+        rec.onstop = async () => {
+          loop();
+          try {
+            const t = await transcribeBlob(new Blob(parts, { type: rec.mimeType }));
+            if (t.text || t.unclear) onLine(t.text || "", t.unclear);
+          } catch (e) {
+            if (e.status === 503) { KEYS.speech_to_text = false; toast("Speech-to-text key unavailable. Switching to browser speech."); }
+          }
+        };
+        rec.start();
+        setTimeout(() => rec.state === "recording" && rec.stop(), 6000);
+        stops.push(() => rec.state === "recording" && rec.stop());
+      };
+      loop();
+    }).catch(() => toast("Microphone permission is needed"));
+  } else if (SR) {
+    const r = new SR();
+    r.lang = "hi-IN";
+    r.continuous = true;
+    r.interimResults = false;
+    r.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i];
+        if (res.isFinal) onLine(res[0].transcript, res[0].confidence > 0 && res[0].confidence < 0.45);
+      }
+    };
+    r.onend = () => running && r.start();
+    r.start();
+    stops.push(() => r.stop());
+  } else {
+    toast("This browser has no speech recognition. Type the lines instead.");
+  }
+  return () => { running = false; stops.forEach((f) => f()); };
+}
+
+/* One short utterance: a phone number, "ready". */
+function listenOnce(seconds = 4.5) {
+  return new Promise((resolve) => {
+    if (KEYS.speech_to_text && navigator.mediaDevices && window.MediaRecorder) {
+      navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
+        const rec = new MediaRecorder(stream);
+        const parts = [];
+        rec.ondataavailable = (e) => parts.push(e.data);
+        rec.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          try { resolve((await transcribeBlob(new Blob(parts, { type: rec.mimeType }))).text || ""); } catch { resolve(""); }
+        };
+        rec.start();
+        setTimeout(() => rec.stop(), seconds * 1000);
+      }).catch(() => resolve(""));
+    } else if (SR) {
+      const r = new SR();
+      r.lang = "hi-IN";
+      let done = false;
+      r.onresult = (e) => { done = true; resolve(e.results[0][0].transcript); };
+      r.onerror = () => !done && resolve("");
+      r.onend = () => !done && resolve("");
+      r.start();
+    } else resolve(window.prompt("No microphone here. Type instead:") || "");
+  });
+}
+
+// ---------- voice out ----------
+async function speak(text, rate = 1) {
+  if (!text) return;
+  try {
+    const res = await fetch("/api/messages/tts?text=" + encodeURIComponent(text));
+    if (res.ok) {
+      const audio = new Audio(URL.createObjectURL(await res.blob()));
+      audio.playbackRate = rate;
+      await audio.play();
+      return;
+    }
+  } catch { /* fall back to the browser's voice */ }
+  if (!window.speechSynthesis) return toast("This browser cannot speak");
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "hi-IN";
+  u.rate = 0.9 * rate;
+  const hindi = speechSynthesis.getVoices().find((v) => v.lang.startsWith("hi"));
+  if (hindi) u.voice = hindi;
+  speechSynthesis.speak(u);
+}
+
+// ---------- offline ----------
+const OUTBOX = "parchi-outbox";
+const readQueue = () => { try { return JSON.parse(localStorage.getItem(OUTBOX) || "[]"); } catch { return []; } };
+const writeQueue = (q) => { try { localStorage.setItem(OUTBOX, JSON.stringify(q)); } catch { /* storage blocked */ } };
+async function postLine(visitId, line) {
+  if (!navigator.onLine) { writeQueue([...readQueue(), { visitId, line }]); return null; }
+  return api("POST", `/api/visits/${visitId}/lines`, line);
+}
+async function flushQueue(after) {
+  const q = readQueue();
+  if (!q.length) return;
+  writeQueue([]);
+  for (const item of q) {
+    try { await api("POST", `/api/visits/${item.visitId}/lines`, item.line); } catch { writeQueue([...readQueue(), item]); }
+  }
+  toast(`Synced ${q.length} offline line(s)`);
+  after?.();
+}

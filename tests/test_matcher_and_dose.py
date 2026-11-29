@@ -1,0 +1,121 @@
+"""The safety-critical pure functions. No I/O, no mocks."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app.modules.extraction import dose, rules, words
+from app.modules.shelf.matcher import candidate, match
+
+SEED = json.loads(
+    (Path(__file__).parent.parent / "seed" / "shelf.json").read_text(encoding="utf-8")
+)
+SHELF = [
+    candidate(i, m["brand"], m["salt"], m["aliases"]) for i, m in enumerate(SEED["medicines"], 1)
+]
+
+
+def m(heard):
+    return match(heard, SHELF)
+
+
+@pytest.mark.parametrize(
+    ("heard", "brand"),
+    [
+        ("Dolo", "Dolo 650"),
+        ("dolo 650", "Dolo 650"),
+        ("Azee thral", "Azithral 500"),
+        ("azithromycin", "Azithral 500"),
+        ("Pan 40", "Pan 40"),
+        ("pan d", "Pan-D"),
+        ("crosin", "Crocin 500"),
+        ("sets in", "Cetzine 10"),
+    ],
+)
+def test_green_matches(heard, brand):
+    r = m(heard)
+    assert r.status == "green"
+    assert r.brand == brand
+
+
+def test_sound_alike_pair_asks_instead_of_guessing():
+    r = m("pan")
+    assert r.status == "yellow"
+    assert r.medicine_id is None
+    assert {o["brand"] for o in r.options} == {"Pan 40", "Pan-D"}
+
+
+def test_shared_salt_asks():
+    r = m("paracetamol")
+    assert r.status == "yellow"
+    assert {o["brand"] for o in r.options} == {"Dolo 650", "Crocin 500"}
+
+
+@pytest.mark.parametrize("heard", ["Combiflam", "shaam", "dal", "garam paani", ""])
+def test_never_returns_a_medicine_that_is_not_there(heard):
+    r = m(heard)
+    assert r.medicine_id is None
+    assert r.status in ("red", "yellow")
+
+
+@pytest.mark.parametrize(
+    ("text", "code", "timing", "days"),
+    [
+        ("subah shaam khane ke baad paanch din", "1-0-1", "after food", 5),
+        ("teeno time", "1-1-1", None, None),
+        ("raat ko ek", "0-0-1", None, None),
+        ("five days", None, None, 5),
+        ("ek subah teen din", "1-0-0", None, 3),
+        ("do hafte", None, None, 14),
+        ("khali pet subah", "1-0-0", "empty stomach", None),
+        ("sos", "SOS", None, None),
+    ],
+)
+def test_dose_words(text, code, timing, days):
+    assert dose.parse(text) == dose.Dose(code, timing, days)
+
+
+def test_missing_days_stays_empty():
+    assert dose.parse("Dolo subah shaam").days is None
+    assert dose.quantity("1-0-1", None) is None
+
+
+def test_quantity():
+    assert dose.quantity("1-0-1", 5) == 10
+    assert dose.quantity("SOS", 3) == 3
+
+
+@pytest.mark.parametrize(
+    ("said", "phone"),
+    [
+        ("nau aath saat chhe paanch zero zero zero zero do", "9876500002"),
+        ("98765 00002", "9876500002"),
+        ("+91 98765 00002", "9876500002"),
+        ("nau aath double zero", None),
+    ],
+)
+def test_spoken_phone(said, phone):
+    assert words.spoken_phone(said) == phone
+
+
+def test_rule_parser_on_a_visit():
+    lines = [
+        {"speaker": "Patient", "text": "Main Combiflam le raha tha"},
+        {"speaker": "Doctor", "text": "Azee thral 500 ek subah, teen din."},
+        {"speaker": "Doctor", "text": "Dolo 650 subah shaam khane ke baad, paanch din."},
+        {"speaker": "Doctor", "text": "Pan bhi le lena subah khali pet"},
+    ]
+    d = rules.extract(lines, m)
+    heard = [(i.heard.lower(), i.dose, i.days) for i in d.items]
+    assert heard == [
+        ("azee thral 500", "1-0-0", 3),
+        ("dolo 650", "1-0-1", 5),
+        ("pan", "1-0-0", None),
+    ]
+    assert d.patient_mentioned == ["Combiflam"]  # wrong speaker: never in the prescription
+
+
+def test_unclear_lines_are_ignored():
+    d = rules.extract([{"speaker": "Doctor", "text": "Dolo 650 paanch din", "unclear": True}], m)
+    assert d.items == []

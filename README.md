@@ -40,7 +40,7 @@ app/
     documents/       prescription PDF
     messaging/       patient voice note, photos, replies
     reminders/       dose reminders
-  providers/         Sarvam, Claude, WhatsApp adapters with fallbacks
+  providers/         Groq (speech-to-text, extraction), Sarvam (voice), with fallbacks
   worker/            outbox sender
   web/               HTML, CSS, JS for the three screens
 migrations/          SQL schema

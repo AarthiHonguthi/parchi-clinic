@@ -1,0 +1,167 @@
+"""No-key extraction: find shelf medicines in each line, then read the dose from the same words.
+
+Works without any AI. It only knows the shelf plus a short list of common outside brands,
+so an unknown brand the doctor says is missed here (the LLM path catches it).
+"""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from app.modules.extraction import dose as dose_parser
+from app.modules.shelf.interfaces import Match, normalise
+
+# Common brands a patient may mention that a small shelf often won't have.
+OUTSIDE_BRANDS = {
+    "combiflam",
+    "saridon",
+    "disprin",
+    "meftal",
+    "digene",
+    "benadryl",
+    "allegra",
+    "augmentin",
+    "calpol",
+    "vicks",
+    "zincovit",
+    "becosules",
+    "sinarest",
+    "okacet",
+    "brufen",
+}
+
+STOP = {
+    "ek",
+    "do",
+    "teen",
+    "char",
+    "chaar",
+    "paanch",
+    "din",
+    "days",
+    "day",
+    "subah",
+    "shaam",
+    "sham",
+    "raat",
+    "dopahar",
+    "ko",
+    "ke",
+    "ki",
+    "ka",
+    "se",
+    "aur",
+    "bhi",
+    "le",
+    "lena",
+    "lo",
+    "lijiye",
+    "hai",
+    "hain",
+    "tha",
+    "thi",
+    "baad",
+    "pehle",
+    "khane",
+    "khana",
+    "khali",
+    "pet",
+    "mein",
+    "main",
+    "ye",
+    "yeh",
+    "wo",
+    "woh",
+    "aap",
+    "aapko",
+    "and",
+    "the",
+    "for",
+    "after",
+    "before",
+    "food",
+    "tablet",
+    "goli",
+    "time",
+    "baar",
+    "nahi",
+    "haan",
+    "ji",
+    "sahab",
+    "doctor",
+    "dawai",
+    "medicine",
+}
+
+
+@dataclass
+class RawItem:
+    heard: str
+    line: int
+    dose: str | None
+    timing: str | None
+    days: int | None
+    outside: bool = False  # a known brand that is not on this shelf
+
+
+@dataclass
+class RawDraft:
+    items: list[RawItem] = field(default_factory=list)
+    patient_mentioned: list[str] = field(default_factory=list)
+    complaints: str | None = None
+    findings: str | None = None
+    diagnosis: str | None = None
+
+
+def mentions(text: str, match: Callable[[str], Match]) -> list[tuple[int, int, str, bool]]:
+    """Spans (start, end, heard, outside) of medicine names in a line, left to right."""
+    toks = normalise(text).split()
+    found: list[tuple[int, int, float, str, bool]] = []
+    for i in range(len(toks)):
+        if toks[i] in OUTSIDE_BRANDS:
+            found.append((i, i + 1, 200.0, toks[i], True))
+            continue
+        for n in (3, 2, 1):
+            span = toks[i : i + n]
+            if len(span) < n or span[0] in STOP or span[0].isdigit() or span[-1] in STOP:
+                continue
+            if any(t in STOP for t in span) and n > 1:
+                continue
+            heard = " ".join(span)
+            m = match(heard)
+            accept = m.status == "green" or (m.status == "yellow" and m.method in ("exact", "salt"))
+            if accept:
+                found.append((i, i + n, m.score + 6 * n, heard, False))
+    chosen: list[tuple[int, int, str, bool]] = []
+    taken: set[int] = set()
+    for start, end, _score, heard, outside in sorted(found, key=lambda f: (-f[2], f[0])):
+        if taken.isdisjoint(range(start, end)):
+            chosen.append((start, end, heard, outside))
+            taken.update(range(start, end))
+    return sorted(chosen)
+
+
+def extract(lines: list[dict], match: Callable[[str], Match]) -> RawDraft:
+    draft = RawDraft()
+    complaints: list[str] = []
+    findings: list[str] = []
+    for idx, line in enumerate(lines):
+        if line.get("unclear"):
+            continue
+        text = line.get("text", "")
+        toks = normalise(text).split()
+        spans = mentions(text, match)
+        if line.get("speaker") == "Patient":
+            draft.patient_mentioned += [h.title() for _, _, h, _ in spans]
+            complaints.append(text.strip())
+            continue
+        findings += re.findall(
+            r"(?:temperature|temp|bp|sugar|pulse)\s*(?:hai\s*)?[\d/.]+", text.lower()
+        )
+        for k, (start, _end, heard, outside) in enumerate(spans):
+            stop = spans[k + 1][0] if k + 1 < len(spans) else len(toks)
+            d = dose_parser.parse(" ".join(toks[start:stop]))
+            draft.items.append(RawItem(heard.title(), idx, d.dose, d.timing, d.days, outside))
+    draft.complaints = "; ".join(complaints[:2])[:200] or None
+    draft.findings = ", ".join(findings) or None
+    return draft

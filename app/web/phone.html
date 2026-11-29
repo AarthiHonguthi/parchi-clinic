@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Patient's phone · Parchi Clinic demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <div class="phone-page">
+    <div style="width:380px;max-width:100%">
+      <div class="row" style="margin-bottom:14px;flex-wrap:nowrap">
+        <a href="/" class="muted">← Parchi Clinic</a><span class="spacer"></span>
+        <select id="who" style="width:auto;max-width:230px"></select>
+      </div>
+      <div class="device"><div class="screen">
+        <div class="wa-head"><span class="avatar sm" id="clinic-av">P</span><div><b id="clinic">Clinic</b><span>WhatsApp · demo of what the patient receives</span></div></div>
+        <div class="wa-chat" id="chat"></div>
+        <div class="wa-compose"><input id="text" placeholder="Message"><button class="mic" id="mic" title="Reply by voice"></button></div>
+      </div></div>
+    </div>
+  </div>
+  <div id="toast" hidden></div>
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/phone.js"></script>
+</body>
+</html>

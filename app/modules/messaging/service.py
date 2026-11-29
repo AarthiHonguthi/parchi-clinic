@@ -1,0 +1,102 @@
+"""Patient messages. Built only from approved fields with a fixed template, never free LLM text.
+
+Every outgoing message also gets an outbox row (deduped by key). Without a WhatsApp token the
+in-app Patient Phone screen is the delivery channel.
+"""
+
+import json
+import sqlite3
+
+from app import config
+
+C = config.CLINIC_ID
+
+
+def _clinic(conn: sqlite3.Connection) -> sqlite3.Row:
+    return conn.execute("SELECT * FROM clinic WHERE id = ?", (C,)).fetchone()
+
+
+def _add(conn, patient_id: int, visit_id: int | None, kind: str, text: str, payload: dict) -> None:
+    conn.execute(
+        """INSERT INTO patient_message
+           (clinic_id, patient_id, visit_id, direction, kind, text, payload)
+           VALUES (?,?,?,'out',?,?,?)""",
+        (C, patient_id, visit_id, kind, text, json.dumps(payload, ensure_ascii=False)),
+    )
+
+
+def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
+    """Runs inside the pharmacist's give transaction, so stock and messages commit together."""
+    p = visit["patient"]
+    clinic = _clinic(conn)
+    items = [i for i in visit["items"] if i["brand"]]
+    greeting = f"Namaste {p['name'] or ''}. {clinic['name']} se aapki dawai ki jaankari.".replace(
+        "  ", " "
+    )
+    voice_text = " ".join(i["voice_line"] for i in items)
+    if any(i.get("qty_given") is not None and i["qty_given"] < (i["qty"] or 0) for i in items):
+        voice_text += " Kuch dawai baad mein milegi, clinic aapko batayega."
+    photos = [
+        {
+            "packet_no": i["packet_no"],
+            "brand": i["brand"],
+            "colour": i["colour"],
+            "hex": i["hex"],
+            "shape": i["shape"],
+            "form": i["form"],
+            "qty": i.get("qty_given"),
+            "line": i["voice_line"],
+        }
+        for i in items
+    ]
+    _add(conn, p["id"], visit["id"], "text", greeting, {})
+    _add(conn, p["id"], visit["id"], "voice", voice_text, {"language": "hi-IN"})
+    _add(
+        conn,
+        p["id"],
+        visit["id"],
+        "photos",
+        "Aapki dawai, packet number ke saath",
+        {"items": photos},
+    )
+    conn.execute(
+        """INSERT OR IGNORE INTO outbox (clinic_id, kind, to_phone, payload, status, dedupe_key)
+           VALUES (?, 'rx_voice_note', ?, ?, ?, ?)""",
+        (
+            C,
+            p["phone"],
+            json.dumps({"visit_id": visit["id"]}),
+            "sent" if config.env("WA_TOKEN") else "in_app",
+            f"rx-{visit['id']}",
+        ),
+    )
+
+
+def patients(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute(
+        """SELECT p.id, p.name, p.phone, COUNT(m.id) AS messages, MAX(m.created_at) AS last_at
+           FROM patient p LEFT JOIN patient_message m ON m.patient_id = p.id
+           WHERE p.clinic_id = ? GROUP BY p.id ORDER BY last_at IS NULL, last_at DESC, p.name""",
+        (C,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def thread(conn: sqlite3.Connection, patient_id: int) -> dict:
+    p = conn.execute("SELECT id, name, phone FROM patient WHERE id = ?", (patient_id,)).fetchone()
+    msgs = [
+        dict(r) | {"payload": json.loads(r["payload"])}
+        for r in conn.execute(
+            "SELECT * FROM patient_message WHERE patient_id = ? ORDER BY id", (patient_id,)
+        )
+    ]
+    return {"patient": dict(p) if p else None, "clinic": _clinic(conn)["name"], "messages": msgs}
+
+
+def reply(conn: sqlite3.Connection, patient_id: int, text: str) -> dict:
+    conn.execute(
+        """INSERT INTO patient_message (clinic_id, patient_id, direction, kind, text)
+           VALUES (?, ?, 'in', 'text', ?)""",
+        (C, patient_id, text.strip()[:500]),
+    )
+    return thread(conn, patient_id)

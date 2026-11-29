@@ -15,8 +15,8 @@ this records what is left.
 
 ## 2026-11-29: v1 build (plans 0001 to 0005)
 
-- [ ] 0001 Seed shelf (12 medicines, expired batch, two sound-alikes) and 3 patients.
-- [ ] 0002 Shelf matcher + dose parser with unit tests.
+- [x] 0001 Seed shelf (12 medicines, expired batch, two sound-alikes) and 3 patients.
+- [x] 0002 Shelf matcher + dose parser with unit tests.
 - [ ] 0003 Doctor visit flow: consent, record, live transcript, extract, review, voice
       corrections, approve.
 - [ ] 0004 Pharmacist: packing list, "ready" commands, FIFO deduct, bill, low-stock warning.
@@ -25,3 +25,15 @@ this records what is left.
 - [ ] Offline banner and local action queue.
 - [ ] Eval set: recordings + written cases, report drug-name error rate.
 - [ ] Demo video (3 min max) and pitch deck PDF.
+
+## 2026-11-29: P0 build landed
+
+- [x] Role-wise clinic dashboard (`/clinic`): compounder, doctor, pharmacist. Patient phone demo at `/phone`.
+- [x] Groq Whisper + Llama with browser speech and rule parser fallbacks; Sarvam voice with browser voice fallback.
+- [x] Approve gate on the server, FIFO give that skips expired batches, idempotent bill, low-stock warning.
+- [x] "Same as last time", spoken phone numbers, drug-name error rate on the doctor dashboard.
+- [ ] Voice corrections ("Dolo nahi, Crocin") as structured edits.
+- [ ] Pending balance follow-up ("aapki baaki dawai aa gayi") when stock arrives; stock-in screen.
+- [ ] Course-end check-in, referral summary, reminders (deck: next steps).
+- [ ] Test Groq Whisper on real Hinglish recordings; swap to Sarvam if brand names come out wrong.
+- [ ] Deploy a live link (Render/Railway) with DAILY_*_LIMIT caps; record the demo video; write the deck.

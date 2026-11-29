@@ -1,0 +1,130 @@
+{
+  "patients": [
+    {
+      "phone": "9876500002",
+      "name": "Shanti Devi",
+      "age": 72,
+      "sex": "F",
+      "past_visit": {
+        "days_ago": 31,
+        "complaints": "BP check, acidity",
+        "findings": "BP 150/96",
+        "advice": "Namak kam khayein.",
+        "items": [
+          {
+            "brand": "Amlokind 5",
+            "dose": "0-0-1",
+            "timing": "after food",
+            "days": 30
+          },
+          {
+            "brand": "Pan 40",
+            "dose": "1-0-0",
+            "timing": "before food",
+            "days": 14
+          }
+        ]
+      }
+    },
+    {
+      "phone": "9876500003",
+      "name": "Ramesh Kumar",
+      "age": 45,
+      "sex": "M",
+      "past_visit": {
+        "days_ago": 12,
+        "complaints": "Fever, body pain",
+        "findings": "Temp 100 F",
+        "items": [
+          {
+            "brand": "Dolo 650",
+            "dose": "1-0-1",
+            "timing": "after food",
+            "days": 3
+          },
+          {
+            "brand": "Cetzine 10",
+            "dose": "0-0-1",
+            "timing": "after food",
+            "days": 3
+          }
+        ]
+      }
+    },
+    {
+      "phone": "9876500004",
+      "name": "Farida Bano",
+      "age": 38,
+      "sex": "F",
+      "past_visit": {
+        "days_ago": 45,
+        "complaints": "Sugar follow-up",
+        "findings": "Fasting sugar 168",
+        "items": [
+          {
+            "brand": "Glycomet 500",
+            "dose": "1-0-1",
+            "timing": "after food",
+            "days": 30
+          }
+        ]
+      }
+    }
+  ],
+  "demo_script": [
+    [
+      "D",
+      "Haan bataiye, kya hua?"
+    ],
+    [
+      "P",
+      "Doctor sahab, do din se bukhar hai, gale mein dard hai, khansi bhi hai."
+    ],
+    [
+      "P",
+      "Main Combiflam le raha tha, aaram nahi mila."
+    ],
+    [
+      "D",
+      "Temperature 101 hai. Azee thral 500 ek subah, teen din."
+    ],
+    [
+      "D",
+      "Dolo 650 subah shaam khane ke baad, paanch din."
+    ],
+    [
+      "D",
+      "Aur sets in raat ko ek, paanch din."
+    ],
+    [
+      "D",
+      "Pan bhi le lena subah khali pet."
+    ]
+  ],
+  "today": {
+    "queued": [
+      "9876500002",
+      "9876500003"
+    ],
+    "approved": [
+      {
+        "phone": "9876500004",
+        "complaints": "Sugar follow-up, feeling tired",
+        "items": [
+          {
+            "brand": "Glycomet 500",
+            "dose": "1-0-1",
+            "timing": "after food",
+            "days": 30
+          },
+          {
+            "brand": "Dolo 650",
+            "dose": "SOS",
+            "timing": "after food",
+            "days": 3
+          }
+        ]
+      }
+    ]
+  }
+}

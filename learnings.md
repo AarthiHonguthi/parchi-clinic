@@ -41,3 +41,14 @@ medicine that isn't on the shelf.
 **Context:** another team's container broke on Windows because a shell script had CRLF.
 **Decision / Learning:** `.gitattributes` sets `* text=auto eol=lf`.
 **Do / Don't:** test `docker compose up` from a fresh clone on Windows before submitting.
+
+## 2026-11-29: Switched speech-to-text and extraction to Groq
+**Context:** the team chose Groq for the build; the submitted Activity 2 prompt names Groq Whisper and Llama on Groq.
+**Decision / Learning:** Groq Whisper (`whisper-large-v3-turbo`, language hi, shelf names as a spelling hint) for speech-to-text, Llama on Groq with JSON output for extraction, Sarvam Bulbul only for the patient's Hindi voice note.
+**Why:** one provider for the two heavy calls, fast, has a free tier. Whisper can drift to Devanagari or translate on code-mixed speech, so the shelf-name hint and the rule parser matter.
+**Do / Don't:** keep Sarvam as the swap-in if Whisper struggles on real recordings; providers stay behind `app/providers/`.
+
+## 2026-11-29: Four roles, and the patient phone is not part of the clinic dashboard
+**Context:** team discussion on who registers patients.
+**Decision / Learning:** compounder (front desk, registration, consent), doctor, pharmacist (dispensing, stock), patient. The clinic dashboard at `/clinic` is role-wise; the patient's WhatsApp demo lives at `/phone`.
+**Do / Don't:** never call the dispensing role "compounder".

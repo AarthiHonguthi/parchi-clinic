@@ -5,15 +5,12 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import db
+from app import db, seed
 from app.config import key_status
-from app.modules.auth.router import router as auth
-from app.modules.documents.router import router as documents
-from app.modules.extraction.router import router as extraction
+from app.modules.extraction.router import router as speech
 from app.modules.messaging.router import router as messaging
-from app.modules.reminders.router import router as reminders
 from app.modules.shelf.router import router as shelf
-from app.modules.stock.router import router as stock
+from app.modules.stock.router import router as pharmacy
 from app.modules.visits.router import router as visits
 
 WEB = Path(__file__).parent / "web"
@@ -22,12 +19,14 @@ WEB = Path(__file__).parent / "web"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     db.migrate()
+    with db.session() as conn:
+        seed.seed_if_empty(conn)
     yield
 
 
 app = FastAPI(title="Parchi Clinic", lifespan=lifespan)
 
-for r in (auth, visits, extraction, shelf, stock, documents, messaging, reminders):
+for r in (visits, speech, shelf, pharmacy, messaging):
     app.include_router(r)
 
 app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
@@ -36,14 +35,37 @@ app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
 @app.get("/api/health")
 def health():
     try:
-        with db.connect() as conn:
-            conn.execute("SELECT 1")
+        with db.session() as conn:
+            clinic = conn.execute("SELECT name, doctor_name FROM clinic LIMIT 1").fetchone()
+            staff = [dict(r) for r in conn.execute("SELECT name, role FROM staff")]
         db_ok = True
     except Exception:
-        db_ok = False
-    return {"db": db_ok, "keys": key_status()}
+        clinic, staff, db_ok = None, [], False
+    return {
+        "db": db_ok,
+        "keys": key_status(),
+        "clinic": dict(clinic) if clinic else None,
+        "staff": staff,
+    }
+
+
+@app.get("/api/demo-script")
+def demo_script():
+    return seed.demo_script()
 
 
 @app.get("/")
-def index():
+def landing():
     return FileResponse(WEB / "index.html")
+
+
+@app.get("/clinic")
+def clinic():
+    """The clinic's own dashboard: compounder, doctor, pharmacist."""
+    return FileResponse(WEB / "clinic.html")
+
+
+@app.get("/phone")
+def phone():
+    """Demo of the patient's WhatsApp. Not part of the clinic dashboard."""
+    return FileResponse(WEB / "phone.html")

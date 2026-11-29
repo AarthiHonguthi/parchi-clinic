@@ -1,22 +1,67 @@
 <!doctype html>
-<html lang="hi">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Parchi Clinic</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
-<body>
-  <header>
-    <h1>Parchi Clinic</h1>
-    <nav>
-      <button data-screen="doctor" class="active">Doctor</button>
-      <button data-screen="pharmacist">Pharmacist</button>
-      <button data-screen="patient">Patient</button>
-    </nav>
-  </header>
-  <div id="keys"></div>
-  <main id="screen"></main>
-  <script src="/static/js/app.js"></script>
+<body style="background:radial-gradient(circle at 90% 0%, #d8f3ee 0, transparent 35%), linear-gradient(180deg, #f4faf9, #f3f6f8 60%)">
+  <div class="landing">
+    <div class="top">
+      <div class="logo" style="padding:0"><span class="mark">P</span><div><b>Parchi Clinic</b><span>Voice-first prescriptions</span></div></div>
+      <span id="status"></span>
+    </div>
+
+    <div class="eyebrow">For small-town clinics where the doctor also runs the medicine shelf</div>
+    <h1>The doctor talks.<br><span>The parchi writes itself.</span></h1>
+    <p class="lead">Parchi Clinic listens to the consultation in Hindi-English, drafts the prescription only from medicines on the clinic's own shelf, and waits for the doctor to approve. The pharmacist packs it, stock updates itself, and the patient gets a Hindi voice note with a photo of every medicine.</p>
+
+    <div class="doors">
+      <div class="card door">
+        <span class="ic t-brand">
+          <svg class="i" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        </span>
+        <h3>Clinic dashboard</h3>
+        <p class="muted">One workspace for each person in the clinic.</p>
+        <div class="rolelinks">
+          <a class="btn" href="/clinic#compounder/dashboard">Compounder</a>
+          <a class="btn" href="/clinic#doctor/dashboard">Doctor</a>
+          <a class="btn" href="/clinic#pharmacist/dashboard">Pharmacist</a>
+        </div>
+      </div>
+      <div class="card door">
+        <span class="ic t-violet">
+          <svg class="i" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>
+        </span>
+        <h3>Patient's phone (demo)</h3>
+        <p class="muted">What the patient receives on WhatsApp: a voice note in Hindi and a photo of each medicine.</p>
+        <div class="rolelinks"><a class="btn ghost" href="/phone">Open the patient's phone</a></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><h2>Try the 3-minute demo</h2><span class="muted" style="margin-left:auto">Works with no API keys. Use Chrome for voice.</span></div>
+      <ol class="steps">
+        <li><b>Compounder:</b> register a new patient. Tap the mic and say a phone number, or type it. Ask for consent and send them to the queue.</li>
+        <li><b>Doctor:</b> open the patient, start the visit and talk, or press <i>Play demo conversation</i>. End the visit. Green rows are confirmed, yellow rows ask you to choose (Pan 40 or Pan-D), red rows are not on the shelf. Approve.</li>
+        <li><b>Doctor, returning patient:</b> Shanti Devi is waiting. Tap <i>Same as last time</i>.</li>
+        <li><b>Pharmacist:</b> say "ready" or tap Ready. Stock comes from the batch that expires first, the expired Pan 40 batch is skipped, and the bill appears.</li>
+        <li><b>Patient's phone:</b> play the Hindi voice note and see the medicine photos.</li>
+      </ol>
+    </div>
+    <p class="muted" style="margin-top:22px">Demo clinic and patients are fictional. The AI never decides the medicine: it only drafts, and nothing reaches the pharmacist or patient until the doctor approves.</p>
+  </div>
+  <script src="/static/js/common.js"></script>
+  <script>
+    loadHealth().then((h) => {
+      const missing = Object.entries(h.keys).filter(([, ok]) => !ok).map(([k]) => k.replace(/_/g, " "));
+      $("#status").innerHTML = missing.length
+        ? `<span class="pill-status warn">Key not set: ${esc(missing.join(", "))}</span>`
+        : '<span class="pill-status ok">Voice and AI live</span>';
+    }).catch(() => ($("#status").innerHTML = '<span class="pill-status bad">Server not reachable</span>'));
+  </script>
 </body>
 </html>

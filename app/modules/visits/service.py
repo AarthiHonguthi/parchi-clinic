@@ -1,0 +1,463 @@
+import json
+import sqlite3
+
+from app import config
+from app.db import transaction
+from app.modules.extraction import interfaces as extraction
+from app.modules.shelf import interfaces as shelf
+
+C = config.CLINIC_ID
+
+
+class VisitError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def audit(
+    conn: sqlite3.Connection, actor: str, action: str, entity: str, before=None, after=None
+) -> None:
+    conn.execute(
+        "INSERT INTO audit (clinic_id, actor, action, entity, before, after) VALUES (?,?,?,?,?,?)",
+        (
+            C,
+            actor,
+            action,
+            entity,
+            json.dumps(before) if before is not None else None,
+            json.dumps(after) if after is not None else None,
+        ),
+    )
+
+
+# ---------- patients ----------
+
+
+def patient(conn: sqlite3.Connection, patient_id: int) -> dict:
+    row = conn.execute(
+        "SELECT * FROM patient WHERE id = ? AND clinic_id = ?", (patient_id, C)
+    ).fetchone()
+    if not row:
+        raise VisitError("patient not found", 404)
+    return dict(row)
+
+
+def find_by_phone(conn: sqlite3.Connection, phone: str) -> dict | None:
+    row = conn.execute(
+        "SELECT * FROM patient WHERE phone = ? AND clinic_id = ?", (phone, C)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def register(
+    conn: sqlite3.Connection, phone: str, name: str | None, age: int | None, sex: str | None
+) -> dict:
+    existing = find_by_phone(conn, phone)
+    if existing:
+        return {"patient": existing, "new": False}
+    with transaction(conn):
+        pid = conn.execute(
+            "INSERT INTO patient (clinic_id, phone, name, age, sex) VALUES (?,?,?,?,?)",
+            (C, phone, name, age, sex),
+        ).lastrowid
+        audit(conn, "compounder", "register", f"patient:{pid}")
+    return {"patient": patient(conn, pid), "new": True}
+
+
+def record_consent(conn: sqlite3.Connection, patient_id: int, yes: bool) -> dict:
+    p = patient(conn, patient_id)
+    if yes and not p["consent_at"]:
+        with transaction(conn):
+            conn.execute(
+                "UPDATE patient SET consent_at = datetime('now') WHERE id = ?", (patient_id,)
+            )
+            audit(conn, "compounder", "consent", f"patient:{patient_id}", after={"consent": True})
+    return patient(conn, patient_id)
+
+
+# ---------- visits ----------
+
+ITEM_SQL = """
+SELECT r.*, m.brand, m.form, m.colour, m.hex, m.shape, m.price_paise
+FROM rx_item r LEFT JOIN medicine m ON m.id = r.medicine_id
+WHERE r.visit_id = ? ORDER BY r.position, r.id
+"""
+
+
+def items(conn: sqlite3.Connection, visit_id: int) -> list[dict]:
+    out = []
+    for r in conn.execute(ITEM_SQL, (visit_id,)):
+        d = dict(r)
+        d["options"] = json.loads(d.pop("options_json") or "[]")
+        d["voice_line"] = (
+            extraction.voice_note_line(
+                d["colour"], d["form"] or "tablet", d["brand"], d["dose"], d["timing"], d["days"]
+            )
+            if d["brand"]
+            else None
+        )
+        out.append(d)
+    return out
+
+
+def visit(conn: sqlite3.Connection, visit_id: int) -> dict:
+    row = conn.execute(
+        "SELECT * FROM visit WHERE id = ? AND clinic_id = ?", (visit_id, C)
+    ).fetchone()
+    if not row:
+        raise VisitError("visit not found", 404)
+    v = dict(row)
+    v["transcript"] = json.loads(v["transcript"])
+    v["patient_mentioned"] = json.loads(v["patient_mentioned"])
+    v["items"] = items(conn, visit_id)
+    v["patient"] = patient(conn, v["patient_id"])
+    return v
+
+
+def last_prescription(
+    conn: sqlite3.Connection, patient_id: int, before_visit: int | None = None
+) -> dict | None:
+    row = conn.execute(
+        """SELECT id FROM visit WHERE patient_id = ? AND state IN ('approved', 'given') AND id != ?
+           ORDER BY COALESCE(approved_at, created_at) DESC LIMIT 1""",
+        (patient_id, before_visit or -1),
+    ).fetchone()
+    return visit(conn, row["id"]) if row else None
+
+
+def enqueue(conn: sqlite3.Connection, patient_id: int) -> dict:
+    p = patient(conn, patient_id)
+    if not p["consent_at"]:
+        raise VisitError("Consent needed before this patient's visit can be recorded", 403)
+    open_row = conn.execute(
+        "SELECT id FROM visit WHERE patient_id = ? AND state IN ('queued','recording','draft')",
+        (patient_id,),
+    ).fetchone()
+    if open_row:
+        return visit(conn, open_row["id"])
+    with transaction(conn):
+        vid = conn.execute(
+            "INSERT INTO visit (clinic_id, patient_id) VALUES (?, ?)", (C, patient_id)
+        ).lastrowid
+        audit(conn, "compounder", "enqueue", f"visit:{vid}")
+    return visit(conn, vid)
+
+
+def queue(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute(
+        """SELECT v.id, v.state, v.created_at, p.id AS patient_id, p.name, p.phone, p.age, p.sex
+           FROM visit v JOIN patient p ON p.id = v.patient_id
+           WHERE v.clinic_id = ? AND v.state IN ('queued', 'recording', 'draft')
+           ORDER BY v.created_at, v.id""",
+        (C,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _require(v: dict, *states: str) -> None:
+    if v["state"] not in states:
+        raise VisitError(f"Visit is {v['state']}, expected {' or '.join(states)}", 409)
+
+
+def start(conn: sqlite3.Connection, visit_id: int) -> dict:
+    v = visit(conn, visit_id)
+    _require(v, "queued", "recording", "draft")
+    if not v["patient"]["consent_at"]:
+        raise VisitError("No recording without consent", 403)
+    conn.execute("UPDATE visit SET state = 'recording' WHERE id = ?", (visit_id,))
+    return visit(conn, visit_id)
+
+
+def add_line(
+    conn: sqlite3.Connection, visit_id: int, speaker: str, text: str, unclear: bool
+) -> dict:
+    v = visit(conn, visit_id)
+    _require(v, "recording")
+    lines = v["transcript"] + [{"speaker": speaker, "text": text.strip(), "unclear": unclear}]
+    conn.execute(
+        "UPDATE visit SET transcript = ? WHERE id = ?",
+        (json.dumps(lines, ensure_ascii=False), visit_id),
+    )
+    return {"index": len(lines) - 1, "lines": lines}
+
+
+def edit_line(
+    conn: sqlite3.Connection,
+    visit_id: int,
+    index: int,
+    text: str | None,
+    speaker: str | None,
+    delete: bool,
+) -> list[dict]:
+    v = visit(conn, visit_id)
+    _require(v, "recording")
+    lines = v["transcript"]
+    if not 0 <= index < len(lines):
+        raise VisitError("line not found", 404)
+    if delete:
+        lines.pop(index)
+    else:
+        if text is not None:
+            lines[index] = {**lines[index], "text": text.strip(), "unclear": False}
+        if speaker in ("Doctor", "Patient"):
+            lines[index]["speaker"] = speaker
+    conn.execute(
+        "UPDATE visit SET transcript = ? WHERE id = ?",
+        (json.dumps(lines, ensure_ascii=False), visit_id),
+    )
+    return lines
+
+
+def _write_items(conn: sqlite3.Connection, visit_id: int, rows: list[dict]) -> None:
+    conn.execute("DELETE FROM rx_item WHERE visit_id = ?", (visit_id,))
+    for i, it in enumerate(rows, start=1):
+        conn.execute(
+            """INSERT INTO rx_item (clinic_id, visit_id, position, heard, medicine_id, status,
+               flag_reason, confidence, options_json, dose, timing, days, qty)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                C,
+                visit_id,
+                i,
+                it.get("heard"),
+                it.get("medicine_id"),
+                it["status"],
+                it.get("flag_reason"),
+                it.get("confidence"),
+                json.dumps(it.get("options") or []),
+                it.get("dose"),
+                it.get("timing"),
+                it.get("days"),
+                it.get("qty"),
+            ),
+        )
+
+
+def end(conn: sqlite3.Connection, visit_id: int) -> dict:
+    v = visit(conn, visit_id)
+    _require(v, "recording")
+    lines = v["transcript"]
+    draft, provider, raw = extraction.build_draft(conn, lines)
+    with transaction(conn):
+        conn.execute(
+            """UPDATE visit SET state = 'draft', transcript = ?, complaints = ?, findings = ?,
+               diagnosis = ?,
+               patient_mentioned = ? WHERE id = ?""",
+            (
+                json.dumps(lines, ensure_ascii=False),
+                draft["complaints"],
+                draft["findings"],
+                draft["diagnosis"],
+                json.dumps(draft["patient_mentioned"], ensure_ascii=False),
+                visit_id,
+            ),
+        )
+        _write_items(conn, visit_id, draft["items"])
+        conn.execute(
+            "INSERT INTO ai_draft (clinic_id, visit_id, provider, raw_json) VALUES (?,?,?,?)",
+            (C, visit_id, provider, raw),
+        )
+    return visit(conn, visit_id) | {"provider": provider}
+
+
+def same_as_last(conn: sqlite3.Connection, visit_id: int) -> dict:
+    v = visit(conn, visit_id)
+    _require(v, "queued", "recording", "draft")
+    last = last_prescription(conn, v["patient_id"], before_visit=visit_id)
+    if not last:
+        raise VisitError("No earlier prescription for this patient", 404)
+    rows = []
+    for it in last["items"]:
+        status, flag, qty = extraction.check_item(conn, it["medicine_id"], it["dose"], it["days"])
+        rows.append(
+            it
+            | {"status": status, "flag_reason": flag, "qty": qty, "options": [], "confidence": 1.0}
+        )
+    with transaction(conn):
+        conn.execute(
+            "UPDATE visit SET state = 'draft', complaints = COALESCE(complaints, ?),"
+            " parent_visit_id = ? WHERE id = ?",
+            (last["complaints"], last["id"], visit_id),
+        )
+        _write_items(conn, visit_id, rows)
+    return visit(conn, visit_id)
+
+
+def _item(conn: sqlite3.Connection, visit_id: int, item_id: int) -> dict:
+    it = next((i for i in items(conn, visit_id) if i["id"] == item_id), None)
+    if not it:
+        raise VisitError("item not found", 404)
+    return it
+
+
+def _log_edit(conn, visit_id, item_id, field, before, after) -> None:
+    conn.execute(
+        "INSERT INTO draft_edit (clinic_id, visit_id, rx_item_id, field, before, after)"
+        " VALUES (?,?,?,?,?,?)",
+        (
+            C,
+            visit_id,
+            item_id,
+            field,
+            None if before is None else str(before),
+            None if after is None else str(after),
+        ),
+    )
+
+
+def update_item(conn: sqlite3.Connection, visit_id: int, item_id: int, changes: dict) -> dict:
+    v = visit(conn, visit_id)
+    _require(v, "draft")
+    it = _item(conn, visit_id, item_id)
+    new = {k: changes[k] for k in ("medicine_id", "dose", "timing", "days") if k in changes}
+    with transaction(conn):
+        for k, val in new.items():
+            if val != it[k]:
+                _log_edit(
+                    conn, visit_id, item_id, "medicine" if k == "medicine_id" else k, it[k], val
+                )
+        merged = it | new
+        status, flag, qty = extraction.check_item(
+            conn, merged["medicine_id"], merged["dose"], merged["days"]
+        )
+        conn.execute(
+            """UPDATE rx_item SET medicine_id = ?, dose = ?, timing = ?, days = ?, qty = ?,
+               status = ?,
+               flag_reason = ? WHERE id = ?""",
+            (
+                merged["medicine_id"],
+                merged["dose"],
+                merged["timing"],
+                merged["days"],
+                qty,
+                status,
+                flag,
+                item_id,
+            ),
+        )
+    return visit(conn, visit_id)
+
+
+def remove_item(conn: sqlite3.Connection, visit_id: int, item_id: int) -> dict:
+    v = visit(conn, visit_id)
+    _require(v, "draft")
+    it = _item(conn, visit_id, item_id)
+    with transaction(conn):
+        _log_edit(conn, visit_id, item_id, "removed", it["brand"] or it["heard"], None)
+        conn.execute("DELETE FROM rx_item WHERE id = ?", (item_id,))
+    return visit(conn, visit_id)
+
+
+def add_item(
+    conn: sqlite3.Connection,
+    visit_id: int,
+    medicine_id: int,
+    dose: str | None,
+    timing: str | None,
+    days: int | None,
+) -> dict:
+    v = visit(conn, visit_id)
+    _require(v, "recording", "draft")
+    if not shelf.medicine(conn, medicine_id):
+        raise VisitError("not on this shelf", 404)
+    status, flag, qty = extraction.check_item(conn, medicine_id, dose, days)
+    pos = len(v["items"]) + 1
+    with transaction(conn):
+        conn.execute("UPDATE visit SET state = 'draft' WHERE id = ?", (visit_id,))
+        item_id = conn.execute(
+            """INSERT INTO rx_item (clinic_id, visit_id, position, medicine_id, status, flag_reason,
+               dose,
+               timing, days, qty, confidence) VALUES (?,?,?,?,?,?,?,?,?,?,1.0)""",
+            (C, visit_id, pos, medicine_id, status, flag, dose, timing, days, qty),
+        ).lastrowid
+        _log_edit(conn, visit_id, item_id, "added", None, medicine_id)
+    return visit(conn, visit_id)
+
+
+def approve(conn: sqlite3.Connection, visit_id: int) -> dict:
+    """The safety gate. Enforced here on the server, not by hiding a button."""
+    v = visit(conn, visit_id)
+    if v["state"] in ("approved", "given"):
+        return v  # idempotent: a double tap changes nothing
+    _require(v, "draft")
+    if not v["items"]:
+        raise VisitError("Nothing to approve", 409)
+    blocked = [i for i in v["items"] if i["status"] != "green"]
+    if blocked:
+        names = ", ".join(i["brand"] or i["heard"] or "?" for i in blocked)
+        raise VisitError(f"Fix yellow or red rows first: {names}", 409)
+    with transaction(conn):
+        for n, it in enumerate(v["items"], start=1):
+            conn.execute("UPDATE rx_item SET packet_no = ? WHERE id = ?", (n, it["id"]))
+        conn.execute(
+            "UPDATE visit SET state = 'approved', approved_at = datetime('now') WHERE id = ?",
+            (visit_id,),
+        )
+        audit(
+            conn, "doctor", "approve", f"visit:{visit_id}", after=[i["brand"] for i in v["items"]]
+        )
+    return visit(conn, visit_id)
+
+
+def approved_waiting(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute(
+        "SELECT id FROM visit WHERE clinic_id = ? AND state = 'approved' ORDER BY approved_at", (C,)
+    ).fetchall()
+    return [visit(conn, r["id"]) for r in rows]
+
+
+def mark_given(conn: sqlite3.Connection, visit_id: int, given: dict[int, int]) -> None:
+    """Called by the pharmacist flow inside its own transaction."""
+    for item_id, qty in given.items():
+        conn.execute("UPDATE rx_item SET qty_given = ? WHERE id = ?", (qty, item_id))
+    conn.execute(
+        "UPDATE visit SET state = 'given', given_at = datetime('now') WHERE id = ?", (visit_id,)
+    )
+    audit(conn, "pharmacist", "give", f"visit:{visit_id}", after=given)
+
+
+def stats(conn: sqlite3.Connection) -> dict:
+    def one(sql: str) -> int:
+        return conn.execute(sql).fetchone()[0]
+
+    drafted = one(
+        """SELECT COUNT(*) FROM rx_item r JOIN visit v ON v.id = r.visit_id
+           WHERE v.id IN (SELECT visit_id FROM ai_draft) AND v.state IN ('approved', 'given')"""
+    )
+    # Picking an option on a yellow row is a confirmation; only replacing the AI's pick counts.
+    changed = one(
+        """SELECT COUNT(DISTINCT rx_item_id) FROM draft_edit
+           WHERE (field = 'medicine' AND before IS NOT NULL) OR field = 'removed'"""
+    )
+    rate = round(100 * changed / (drafted + changed), 1) if drafted + changed else None
+    return {
+        "waiting": one("SELECT COUNT(*) FROM visit WHERE state = 'queued'"),
+        "in_consultation": one("SELECT COUNT(*) FROM visit WHERE state IN ('recording', 'draft')"),
+        "approved_today": one("SELECT COUNT(*) FROM visit WHERE date(approved_at) = date('now')"),
+        "given_today": one("SELECT COUNT(*) FROM visit WHERE date(given_at) = date('now')"),
+        "registered_today": one(
+            "SELECT COUNT(*) FROM patient WHERE date(created_at) = date('now')"
+        ),
+        "patients": one("SELECT COUNT(*) FROM patient"),
+        "approved_visits": one("SELECT COUNT(*) FROM visit WHERE state IN ('approved', 'given')"),
+        "drafted_items": drafted,
+        "drug_name_corrections": changed,
+        "drug_name_error_rate": rate,
+    }
+
+
+def patients_list(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute(
+        """SELECT p.id, p.name, p.phone, p.age, p.sex, p.consent_at,
+                  (SELECT COUNT(*) FROM visit v WHERE v.patient_id = p.id
+                     AND v.state IN ('approved', 'given')) AS visits,
+                  (SELECT MAX(COALESCE(v.approved_at, v.created_at)) FROM visit v
+                     WHERE v.patient_id = p.id AND v.state IN ('approved', 'given')) AS last_visit,
+                  (SELECT v.complaints FROM visit v WHERE v.patient_id = p.id
+                     AND v.state IN ('approved', 'given')
+                     ORDER BY COALESCE(v.approved_at, v.created_at) DESC LIMIT 1) AS last_complaint
+           FROM patient p WHERE p.clinic_id = ? ORDER BY last_visit DESC, p.name""",
+        (C,),
+    ).fetchall()
+    return [dict(r) for r in rows]

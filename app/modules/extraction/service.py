@@ -1,0 +1,154 @@
+"""Transcript to a checked draft. AI understands, code decides, the doctor approves."""
+
+import json
+import re
+import sqlite3
+from dataclasses import asdict
+
+from rapidfuzz import fuzz
+
+from app.modules.extraction import dose as dose_parser
+from app.modules.extraction import rules
+from app.modules.extraction.rules import RawDraft, RawItem
+from app.modules.shelf import interfaces as shelf
+from app.providers import groq
+from app.providers.base import ProviderUnavailable
+
+TIMING_CODES = {"after food", "before food", "empty stomach", "at bedtime"}
+DOSE_RE = re.compile(r"^([01]-[01]-[01]|SOS)$")
+
+SYSTEM = """Turn a Hindi-English doctor-patient talk from a small Indian clinic into JSON.
+Lines are numbered and may be mislabelled. Return exactly:
+{"speakers": [{"i": 0, "speaker": "Doctor" or "Patient"}],
+ "complaints": string or null, "findings": string or null,
+ "diagnosis": string or null (ONLY if the doctor clearly named one),
+ "items": [{"heard": the medicine name exactly as spoken, "line": line number,
+            "dose": "1-0-1" style or "SOS" or null, "timing": "after food" | "before food" |
+            "empty stomach" | "at bedtime" | null, "days": integer or null}],
+ "patient_mentioned": [medicine names that only the patient said]}
+Rules: list only medicines the DOCTOR prescribes. Never add a medicine that was not said.
+Never guess a dose or days: use null when not said.
+Do not translate or correct spellings in "heard".
+"subah shaam" = 1-0-1, "teeno time" = 1-1-1, "raat ko ek" = 0-0-1, "paanch din" = 5."""
+
+
+def _llm(lines: list[dict], hint: list[str]) -> RawDraft:
+    numbered = "\n".join(
+        f"{i}. [{ln.get('speaker', 'Doctor')}] {ln.get('text', '')}" for i, ln in enumerate(lines)
+    )
+    out = groq.chat_json(
+        SYSTEM,
+        f"Medicines on this clinic's shelf (for spelling only): {', '.join(hint)}\n\n{numbered}",
+    )
+    speakers = {
+        s.get("i"): s.get("speaker") for s in out.get("speakers") or [] if isinstance(s, dict)
+    }
+    for i, ln in enumerate(lines):
+        if speakers.get(i) in ("Doctor", "Patient"):
+            ln["speaker"] = speakers[i]
+    draft = RawDraft(
+        complaints=out.get("complaints"),
+        findings=out.get("findings"),
+        diagnosis=out.get("diagnosis"),
+        patient_mentioned=[str(p) for p in out.get("patient_mentioned") or []],
+    )
+    doctor_text = [
+        shelf.normalise(ln["text"])
+        for ln in lines
+        if ln.get("speaker") != "Patient" and not ln.get("unclear")
+    ]
+    for it in out.get("items") or []:
+        heard = str(it.get("heard") or "").strip()
+        # Guard: the model may not add a medicine the doctor never said.
+        if not heard or not any(
+            fuzz.partial_ratio(shelf.normalise(heard), t) >= 80 for t in doctor_text
+        ):
+            continue
+        line = (
+            it.get("line")
+            if isinstance(it.get("line"), int) and 0 <= it["line"] < len(lines)
+            else None
+        )
+        from_rules = (
+            dose_parser.parse(lines[line]["text"])
+            if line is not None
+            else dose_parser.Dose(None, None, None)
+        )
+        dose = (
+            it.get("dose")
+            if isinstance(it.get("dose"), str) and DOSE_RE.match(it["dose"])
+            else from_rules.dose
+        )
+        timing = it.get("timing") if it.get("timing") in TIMING_CODES else from_rules.timing
+        days = (
+            it.get("days")
+            if isinstance(it.get("days"), int) and 0 < it["days"] <= 365
+            else from_rules.days
+        )
+        draft.items.append(RawItem(heard, line or 0, dose, timing, days))
+    return draft
+
+
+def check(
+    conn: sqlite3.Connection,
+    medicine_id: int | None,
+    dose: str | None,
+    days: int | None,
+    match_status: str = "green",
+) -> tuple[str, str | None, int | None]:
+    """Status, flag and quantity for one row. Safety rules live here, not in a model."""
+    qty = dose_parser.quantity(dose, days)
+    if medicine_id is None:
+        if match_status == "yellow":
+            return "yellow", "Confirm medicine", qty
+        return "red", "Stock mein nahi hai (not on shelf)", qty
+    stock = shelf.stock_by_medicine(conn).get(medicine_id, {"usable": 0, "expired": 0})
+    if stock["usable"] <= 0:
+        reason = "Expired, do not give" if stock["expired"] > 0 else "Stock khatam (out of stock)"
+        return "red", reason, qty
+    missing = [name for name, val in (("dose", dose), ("days", days)) if not val]
+    if missing:
+        return "yellow", f"Missing {' and '.join(missing)}", qty
+    if qty and qty > stock["usable"]:
+        return "green", f"Only {stock['usable']} in stock, rest pending", qty
+    return "green", None, qty
+
+
+def build(conn: sqlite3.Connection, lines: list[dict]) -> tuple[dict, str, str]:
+    """Returns (draft, provider, raw_json). Lines are updated in place with corrected speakers."""
+    try:
+        raw = _llm(lines, shelf.names_for_hint(conn))
+        provider = "groq"
+    except ProviderUnavailable:
+        raw = rules.extract(lines, shelf.name_matcher(conn))
+        provider = "rules"
+    match = shelf.name_matcher(conn)
+    items = []
+    for it in raw.items:
+        m = match(it.heard)
+        medicine_id = None if it.outside else m.medicine_id
+        status, flag, qty = check(
+            conn, medicine_id, it.dose, it.days, "red" if it.outside else m.status
+        )
+        items.append(
+            {
+                "heard": it.heard,
+                "medicine_id": medicine_id,
+                "status": status,
+                "flag_reason": flag,
+                "confidence": m.score / 100,
+                "options": [] if it.outside else m.options,
+                "dose": it.dose,
+                "timing": it.timing,
+                "days": it.days,
+                "qty": qty,
+            }
+        )
+    draft = {
+        "complaints": raw.complaints,
+        "findings": raw.findings,
+        "diagnosis": raw.diagnosis,
+        "patient_mentioned": sorted(set(raw.patient_mentioned)),
+        "items": items,
+    }
+    return draft, provider, json.dumps(asdict(raw), ensure_ascii=False)

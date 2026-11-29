@@ -17,7 +17,8 @@ def _imports(path: Path) -> list[str]:
     names: list[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module:
-            names.append(node.module)
+            # "from app.modules.shelf import interfaces" counts as app.modules.shelf.interfaces
+            names.extend(f"{node.module}.{a.name}" for a in node.names)
         elif isinstance(node, ast.Import):
             names.extend(a.name for a in node.names)
     return names

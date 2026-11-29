@@ -1,1 +1,46 @@
 """Public surface of the extraction module. Other modules import only from here."""
+
+import sqlite3
+
+from app.modules.extraction import dose, service, words
+
+__all__ = ["build_draft", "check_item", "quantity", "spoken_phone", "voice_note_line"]
+
+
+def build_draft(conn: sqlite3.Connection, lines: list[dict]) -> tuple[dict, str, str]:
+    """(draft, provider, raw_json). Groq first, rule parser when there is no key or it fails."""
+    return service.build(conn, lines)
+
+
+def check_item(
+    conn: sqlite3.Connection, medicine_id: int | None, dose_code: str | None, days: int | None
+) -> tuple[str, str | None, int | None]:
+    """(status, flag_reason, qty) for one row after the doctor edits it."""
+    return service.check(conn, medicine_id, dose_code, days)
+
+
+def quantity(dose_code: str | None, days: int | None) -> int | None:
+    return dose.quantity(dose_code, days)
+
+
+def spoken_phone(text: str) -> str | None:
+    return words.spoken_phone(text)
+
+
+def voice_note_line(
+    colour: str | None,
+    form: str,
+    brand: str,
+    dose_code: str | None,
+    timing: str | None,
+    days: int | None,
+) -> str:
+    """Fixed template, filled only with approved fields. Never free LLM text."""
+    parts = [f"Ye {colour or ''} {words.FORM_RO.get(form, 'dawai')}".replace("  ", " "), brand]
+    if dose_code:
+        parts.append(words.SLOTS_RO.get(dose_code, dose_code))
+    if timing:
+        parts.append(words.TIMING_RO.get(timing, timing))
+    if days:
+        parts.append(f"{words.NUMBER_RO.get(days, str(days))} din")
+    return ", ".join(parts) + "."
