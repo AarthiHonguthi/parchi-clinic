@@ -8,6 +8,7 @@ __all__ = [
     "VisitError",
     "approved_waiting",
     "audit",
+    "find_by_phone",
     "history",
     "link_followup",
     "mark_given",
@@ -17,6 +18,11 @@ __all__ = [
 ]
 
 VisitError = service.VisitError
+
+
+def find_by_phone(conn: sqlite3.Connection, phone: str) -> dict | None:
+    """The patient with this 10-digit phone number in this clinic, or None."""
+    return service.find_by_phone(conn, phone)
 
 
 def visit(conn: sqlite3.Connection, visit_id: int) -> dict:

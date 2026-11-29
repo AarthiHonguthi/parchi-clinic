@@ -187,3 +187,22 @@ def replies(conn: sqlite3.Connection, patient_id: int) -> list[dict]:
         (patient_id,),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def delivery_failed(conn: sqlite3.Connection, wa_message_id: str, error: str) -> bool:
+    """The worker keeps every id Meta returned in payload["wamids"]. Find that row, mark it."""
+    row = conn.execute(
+        "SELECT id, payload FROM outbox WHERE clinic_id = ? AND payload LIKE ?",
+        (C, f'%"{wa_message_id}"%'),
+    ).fetchone()
+    if not row:
+        return False
+    payload = json.loads(row["payload"])
+    if wa_message_id not in payload.get("wamids", []):
+        return False
+    payload["error"] = error or "WhatsApp reported the message as failed"
+    conn.execute(
+        "UPDATE outbox SET status = 'failed', payload = ? WHERE id = ?",
+        (json.dumps(payload, ensure_ascii=False), row["id"]),
+    )
+    return True

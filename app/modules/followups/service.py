@@ -85,7 +85,7 @@ def _send(conn: sqlite3.Connection, r: dict) -> None:
         v["id"],
         "checkin",
         ASK.format(name=name).replace("  ", " "),
-        {"reminder_id": r["id"], "options": OPTIONS},
+        {"reminder_id": r["id"], "options": OPTIONS, "name": name},
         f"checkin-{r['id']}",
     )
     conn.execute("UPDATE reminder SET status = 'sent' WHERE id = ?", (r["id"],))
@@ -135,13 +135,35 @@ def send_now(conn: sqlite3.Connection, reminder_id: int) -> dict:
     return _reminder(conn, reminder_id)
 
 
-def answer(conn: sqlite3.Connection, reminder_id: int, ok: bool) -> dict:
+def open_checkin(conn: sqlite3.Connection, patient_id: int) -> int | None:
+    """The patient's latest check-in still waiting for an answer, if any."""
+    for r in conn.execute(
+        """SELECT id, visit_id FROM reminder WHERE clinic_id = ? AND kind = 'checkin'
+           AND status = 'sent' ORDER BY due_at DESC, id DESC""",
+        (C,),
+    ).fetchall():
+        if visits.visit(conn, r["visit_id"])["patient_id"] == patient_id:
+            return r["id"]
+    return None
+
+
+def answer(
+    conn: sqlite3.Connection,
+    reminder_id: int,
+    ok: bool,
+    said: str | None = None,
+    patient_id: int | None = None,
+) -> dict:
+    """Record the check-in answer. `said` keeps the patient's own words (a WhatsApp reply);
+    `patient_id`, when given, must own the check-in, so one number can't answer another's."""
     r = _reminder(conn, reminder_id)
+    v = visits.visit(conn, r["visit_id"])
+    if patient_id is not None and v["patient_id"] != patient_id:
+        raise FollowupError("check-in not found", 404)
     if r["status"] == "answered":
         return r
     if r["status"] != "sent":
         raise FollowupError("This check-in is not open", 409)
-    v = visits.visit(conn, r["visit_id"])
     feeling = "ok" if ok else "not_ok"
     with transaction(conn):
         conn.execute(
@@ -151,7 +173,7 @@ def answer(conn: sqlite3.Connection, reminder_id: int, ok: bool) -> dict:
         )
         visits.set_feeling(conn, v["id"], feeling)
         messaging.record_reply(
-            conn, v["patient_id"], OPTIONS[0 if ok else 1], {"checkin": reminder_id}
+            conn, v["patient_id"], said or OPTIONS[0 if ok else 1], {"checkin": reminder_id}
         )
         messaging.notify(
             conn,

@@ -11,6 +11,7 @@ from app import db, seed
 from app.config import key_status
 from app.modules.extraction.router import router as speech
 from app.modules.followups.router import router as followups
+from app.modules.inbox.router import router as inbox
 from app.modules.messaging.router import router as messaging
 from app.modules.referrals.router import router as referrals
 from app.modules.shelf.router import router as shelf
@@ -41,7 +42,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Parchi Clinic", lifespan=lifespan)
 
-for r in (visits, speech, shelf, pharmacy, messaging, followups, referrals):
+for r in (visits, speech, shelf, pharmacy, messaging, followups, referrals, inbox):
     app.include_router(r)
 
 app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")

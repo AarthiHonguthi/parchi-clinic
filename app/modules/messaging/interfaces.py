@@ -4,7 +4,13 @@ import sqlite3
 
 from app.modules.messaging import service
 
-__all__ = ["notify", "prescription_given", "record_reply", "replies"]
+__all__ = ["delivery_failed", "notify", "prescription_given", "record_reply", "replies"]
+
+
+def delivery_failed(conn: sqlite3.Connection, wa_message_id: str, error: str) -> bool:
+    """Meta reported a sent message as failed: mark its outbox row failed with the reason.
+    Returns False if no outbox row sent that message."""
+    return service.delivery_failed(conn, wa_message_id, error)
 
 
 def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:

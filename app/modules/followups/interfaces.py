@@ -5,7 +5,30 @@ from datetime import datetime
 
 from app.modules.followups import service
 
-__all__ = ["on_enqueue", "schedule_checkin", "sweep", "tag"]
+__all__ = [
+    "FollowupError",
+    "answer",
+    "on_enqueue",
+    "open_checkin",
+    "schedule_checkin",
+    "sweep",
+    "tag",
+]
+
+FollowupError = service.FollowupError
+
+
+def open_checkin(conn: sqlite3.Connection, patient_id: int) -> int | None:
+    """The patient's latest unanswered check-in id, or None."""
+    return service.open_checkin(conn, patient_id)
+
+
+def answer(
+    conn: sqlite3.Connection, reminder_id: int, ok: bool, said: str, patient_id: int
+) -> dict:
+    """Answer a check-in for this patient, keeping their own words. Raises FollowupError if the
+    check-in is not theirs (404) or not open (409)."""
+    return service.answer(conn, reminder_id, ok, said, patient_id)
 
 
 def schedule_checkin(conn: sqlite3.Connection, visit: dict) -> int | None:

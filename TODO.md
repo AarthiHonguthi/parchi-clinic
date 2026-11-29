@@ -65,3 +65,13 @@ this records what is left.
       unreachable and retries; "Internet nahi hai" only when the browser is offline.
 - [ ] Verify `docker compose up` from a fresh clone with no `.env` (Docker not available on the
       machine this was built on).
+
+## 2026-11-29: WhatsApp replies (plan 0010)
+
+- [x] Webhook `/api/whatsapp/webhook`: signed POSTs only, verify handshake, dedupe.
+- [x] Text and voice-note replies reach the doctor; check-in buttons and typed answers count.
+- [x] Delivery failures reported by Meta mark the outbox row failed.
+- [ ] Meta side: app secret, webhook URL + verify token, subscribe `messages` (README).
+- [ ] Public HTTPS URL for the demo (cloudflared tunnel or deploy).
+- [ ] Optional check-in template with quick replies, approved in WhatsApp Manager.
+- [ ] Test end to end with a real phone once the token and webhook are set.
