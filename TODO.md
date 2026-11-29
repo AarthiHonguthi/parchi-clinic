@@ -46,7 +46,7 @@ this records what is left.
 - [x] Referral: doctor says or types it, compounder asks consent, patient gets a 7-day read-only
       link with a print-to-PDF one-pager. Approved records only.
 - [x] In-process worker (`app/worker/outbox.py`) runs the check-in sweep every minute.
-- [ ] `GROQ_LLM_MODEL` default `llama-3.3-70b-versatile` no longer exists on Groq; switch the
+- [x] `GROQ_LLM_MODEL` default `llama-3.3-70b-versatile` no longer exists on Groq; switch the
       default (qwen/qwen3.8-27b tested well on Hinglish).
 - [ ] Open questions: follow-up window (7 days assumed), are new medicines at a follow-up free
       (assumed billed), can antibiotics be given partially without the doctor.

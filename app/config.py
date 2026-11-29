@@ -13,10 +13,13 @@ PROVIDER_KEYS = {
     "whatsapp": "WA_TOKEN",
 }
 
-GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
-GROQ_LLM_MODEL = os.getenv("GROQ_LLM_MODEL", "llama-3.3-70b-versatile")
-SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "bulbul:v2")
-SARVAM_SPEAKER = os.getenv("SARVAM_SPEAKER", "anushka")
+# An empty value (GROQ_LLM_MODEL= copied from .env.example) means "use the default".
+GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "").strip() or "whisper-large-v3-turbo"
+# Groq no longer serves llama-3.3-70b-versatile (404 model_not_found). Qwen got every Hinglish
+# test line right: names as heard, patient-only mentions kept apart, dose, timing and days.
+GROQ_LLM_MODEL = os.getenv("GROQ_LLM_MODEL", "").strip() or "qwen/qwen3.8-27b"
+SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "").strip() or "bulbul:v2"
+SARVAM_SPEAKER = os.getenv("SARVAM_SPEAKER", "").strip() or "anushka"
 
 
 def env(name: str) -> str:

@@ -47,8 +47,8 @@ to make something pass. Fix the code instead, or raise the conflict explicitly.
 ## Stack (do not substitute without a plan)
 
 Python 3.12 + FastAPI · SQLite in WAL mode on a Docker volume · server-served HTML + vanilla JS
-(no build step) · rapidfuzz + own phonetic key for matching · Groq Whisper (STT) and Groq Llama
-(extraction) with browser speech and rule parser fallbacks · Sarvam Bulbul (patient voice) with browser voice fallback · in-process
+(no build step) · rapidfuzz + own phonetic key for matching · Groq Whisper (STT) and Groq Qwen
+(extraction, `GROQ_LLM_MODEL`) with browser speech and rule parser fallbacks · Sarvam Bulbul (patient voice) with browser voice fallback · in-process
 async worker for outbox and reminders · one Dockerfile, one compose service.
 
 ## Quality gates

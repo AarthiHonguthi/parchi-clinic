@@ -15,6 +15,20 @@ def test_pages_load(client):
         assert client.get(path).status_code == 200
 
 
+def test_empty_model_env_falls_back_to_default(monkeypatch):
+    import importlib
+
+    from app import config
+
+    monkeypatch.setenv("GROQ_LLM_MODEL", "")
+    monkeypatch.setenv("GROQ_STT_MODEL", "  ")
+    importlib.reload(config)
+    assert config.GROQ_LLM_MODEL == "qwen/qwen3.8-27b"
+    assert config.GROQ_STT_MODEL == "whisper-large-v3-turbo"
+    monkeypatch.undo()
+    importlib.reload(config)
+
+
 def test_demo_data_is_not_empty(client):
     assert len(client.get("/api/queue").json()) == 2
     assert len(client.get("/api/pharmacy/packing").json()) == 1

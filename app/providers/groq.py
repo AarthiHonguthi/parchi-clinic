@@ -1,4 +1,5 @@
-"""Groq: Whisper for speech-to-text, Llama for extraction. Fallbacks live in the callers."""
+"""Groq: Whisper for speech-to-text, a chat model (Qwen by default) for extraction.
+Fallbacks live in the callers."""
 
 import json
 from dataclasses import dataclass

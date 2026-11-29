@@ -52,3 +52,14 @@ medicine that isn't on the shelf.
 **Context:** team discussion on who registers patients.
 **Decision / Learning:** compounder (front desk, registration, consent), doctor, pharmacist (dispensing, stock), patient. The clinic dashboard at `/clinic` is role-wise; the patient's WhatsApp demo lives at `/phone`.
 **Do / Don't:** never call the dispensing role "compounder".
+
+## 2026-11-29: Groq dropped Llama; extraction runs on Qwen
+**Context:** with a real key every extraction call returned 404 `model_not_found` for
+`llama-3.3-70b-versatile` and silently fell back to the rule parser. The key only lists
+`openai/gpt-oss-120b`, `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` as chat models.
+**Decision / Learning:** default `GROQ_LLM_MODEL` is `qwen/qwen3.8-27b`, still overridable by env.
+**Why:** on Hinglish test lines Qwen kept "Azee thral" and "Dolo 650" whole, put Combiflam under
+patient mentioned, and got dose, timing and days right in about 0.7 s. gpt-oss-120b split
+"Azee thral" into a name and a dose.
+**Do / Don't:** after any provider change, run one real call with a key; a fallback hides a dead
+model. Check `GET https://api.groq.com/openai/v1/models` before picking a model name.
