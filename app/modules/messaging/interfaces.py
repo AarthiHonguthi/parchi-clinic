@@ -4,9 +4,32 @@ import sqlite3
 
 from app.modules.messaging import service
 
-__all__ = ["prescription_given"]
+__all__ = ["notify", "prescription_given", "record_reply", "replies"]
 
 
 def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
     """Queue the patient's voice note and medicine photos. Call inside the give transaction."""
     service.prescription_given(conn, visit)
+
+
+def notify(
+    conn: sqlite3.Connection,
+    patient_id: int,
+    visit_id: int | None,
+    kind: str,
+    text: str,
+    payload: dict,
+    dedupe_key: str,
+) -> bool:
+    """Send one fixed-template message. Returns False if this dedupe_key was already sent."""
+    return service.notify(conn, patient_id, visit_id, kind, text, payload, dedupe_key)
+
+
+def record_reply(conn: sqlite3.Connection, patient_id: int, text: str, payload: dict) -> None:
+    """Store something the patient sent, for example a check-in button tap."""
+    service.reply(conn, patient_id, text, payload)
+
+
+def replies(conn: sqlite3.Connection, patient_id: int) -> list[dict]:
+    """Everything the patient sent, oldest first: [{text, created_at}]."""
+    return service.replies(conn, patient_id)

@@ -93,10 +93,50 @@ def thread(conn: sqlite3.Connection, patient_id: int) -> dict:
     return {"patient": dict(p) if p else None, "clinic": _clinic(conn)["name"], "messages": msgs}
 
 
-def reply(conn: sqlite3.Connection, patient_id: int, text: str) -> dict:
+def reply(
+    conn: sqlite3.Connection, patient_id: int, text: str, payload: dict | None = None
+) -> dict:
     conn.execute(
-        """INSERT INTO patient_message (clinic_id, patient_id, direction, kind, text)
-           VALUES (?, ?, 'in', 'text', ?)""",
-        (C, patient_id, text.strip()[:500]),
+        """INSERT INTO patient_message (clinic_id, patient_id, direction, kind, text, payload)
+           VALUES (?, ?, 'in', 'text', ?, ?)""",
+        (C, patient_id, text.strip()[:500], json.dumps(payload or {}, ensure_ascii=False)),
     )
     return thread(conn, patient_id)
+
+
+def notify(
+    conn: sqlite3.Connection,
+    patient_id: int,
+    visit_id: int | None,
+    kind: str,
+    text: str,
+    payload: dict,
+    dedupe_key: str,
+) -> bool:
+    """One fixed-template message to the patient, plus its outbox row. Same key twice sends once."""
+    phone = conn.execute("SELECT phone FROM patient WHERE id = ?", (patient_id,)).fetchone()
+    cur = conn.execute(
+        """INSERT OR IGNORE INTO outbox (clinic_id, kind, to_phone, payload, status, dedupe_key)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (
+            C,
+            kind,
+            phone["phone"],
+            json.dumps({"visit_id": visit_id, **payload}, ensure_ascii=False),
+            "sent" if config.env("WA_TOKEN") else "in_app",
+            dedupe_key,
+        ),
+    )
+    if cur.rowcount == 0:
+        return False
+    _add(conn, patient_id, visit_id, kind, text, payload)
+    return True
+
+
+def replies(conn: sqlite3.Connection, patient_id: int) -> list[dict]:
+    rows = conn.execute(
+        """SELECT text, created_at FROM patient_message
+           WHERE patient_id = ? AND direction = 'in' ORDER BY id""",
+        (patient_id,),
+    ).fetchall()
+    return [dict(r) for r in rows]

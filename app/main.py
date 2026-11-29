@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -8,10 +10,13 @@ from fastapi.staticfiles import StaticFiles
 from app import db, seed
 from app.config import key_status
 from app.modules.extraction.router import router as speech
+from app.modules.followups.router import router as followups
 from app.modules.messaging.router import router as messaging
+from app.modules.referrals.router import router as referrals
 from app.modules.shelf.router import router as shelf
 from app.modules.stock.router import router as pharmacy
 from app.modules.visits.router import router as visits
+from app.worker import outbox
 
 WEB = Path(__file__).parent / "web"
 
@@ -21,12 +26,16 @@ async def lifespan(_: FastAPI):
     db.migrate()
     with db.session() as conn:
         seed.seed_if_empty(conn)
+    worker = asyncio.create_task(outbox.loop())
     yield
+    worker.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await worker
 
 
 app = FastAPI(title="Parchi Clinic", lifespan=lifespan)
 
-for r in (visits, speech, shelf, pharmacy, messaging):
+for r in (visits, speech, shelf, pharmacy, messaging, followups, referrals):
     app.include_router(r)
 
 app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")

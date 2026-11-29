@@ -5,11 +5,13 @@
 const DOSES = ["1-0-1", "1-0-0", "0-1-0", "0-0-1", "1-1-0", "0-1-1", "1-1-1", "SOS"];
 const TIMINGS = ["after food", "before food", "empty stomach", "at bedtime"];
 const LAST_RX = /pichli baar|pichhli baar|pichli bar|last time|pehle kya diya/i;
+const REFER_RX = /\brefer\b/i;
 
 const ROLES = {
   compounder: {
     title: "Compounder", tint: "t-blue", icon: "userPlus", blurb: "Front desk: registers patients and asks for consent.",
-    nav: [["dashboard", "Dashboard", "home"], ["register", "Register patient", "userPlus"], ["patients", "Patients", "users"]],
+    nav: [["dashboard", "Dashboard", "home"], ["register", "Register patient", "userPlus"], ["followups", "Follow-ups", "calendar"],
+      ["referrals", "Referrals", "send"], ["patients", "Patients", "users"]],
     voice: ["Say the patient's phone number", "register"],
   },
   doctor: {
@@ -83,7 +85,7 @@ function pickRole() {
 async function draw() {
   shell();
   const pages = {
-    compounder: { dashboard: compounderHome, register: registerPage, patients: patientsPage },
+    compounder: { dashboard: compounderHome, register: registerPage, followups: followupsPage, referrals: referralsPage, patients: patientsPage },
     doctor: { dashboard: doctorHome, consult: consultPage, patients: patientsPage, shelf: shelfPage },
     pharmacist: { dashboard: pharmacistHome, packing: packingPage, shelf: shelfPage, ledger: ledgerPage },
   }[S.role];
@@ -109,13 +111,14 @@ function queueList(q, onClick) {
   return q.map((v, n) => `<div class="item ${onClick ? "click" : ""} ${v.id === S.visitId ? "sel" : ""}" data-visit="${v.id}">
     <span class="packet" style="background:#e8efff;color:#2563eb">${n + 1}</span>${avatar(v.name || v.phone, "sm")}
     <div class="t"><b>${esc(v.name || v.phone)}</b><span class="muted">${esc([v.age, v.sex].filter(Boolean).join(" · "))} · ${esc(v.phone)}</span></div>
-    <span class="spacer"></span>${stateBadge(v.state)}</div>`).join("");
+    <span class="spacer"></span>${v.followup ? '<span class="badge green">Free follow-up</span>' : ""}${stateBadge(v.state)}</div>`).join("");
 }
 
 // ---------- compounder ----------
 async function compounderHome() {
-  const [st, q, people] = await Promise.all([api("GET", "/api/stats"), api("GET", "/api/queue"), api("GET", "/api/patients")]);
-  counts({ register: 0 });
+  const [st, q, people, fu, refs] = await Promise.all([api("GET", "/api/stats"), api("GET", "/api/queue"), api("GET", "/api/patients"),
+    api("GET", "/api/followups"), api("GET", "/api/referrals")]);
+  counts({ register: 0, followups: fu.needs_booking.length, referrals: refs.filter((r) => r.status === "needs_consent").length });
   view().innerHTML = `<div class="grid" style="gap:18px">
     <div class="grid g-hero">
       ${hero(`${greeting()}, <span>${esc(firstName("compounder"))}</span>`, "Register each patient by voice. Their phone number is their ID, and nothing is recorded until they say yes.",
@@ -210,6 +213,89 @@ async function patientsPage() {
   view().innerHTML = `<div class="card"><div class="card-h"><h2>All patients</h2><span class="badge">${people.length}</span></div>${patientRows(people)}</div>`;
 }
 
+// Follow-ups (compounder)
+const isoDay = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toLocaleDateString("en-CA"); };
+// when() only counts backwards; this shows a future UTC timestamp as a local date and time.
+const onDate = (ts) => new Date(ts.replace(" ", "T") + "Z").toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const parchiLine = (f) => f.items.map((i) => `${esc(i.brand)} ${i.days ?? "?"}d`).join(" · ");
+
+async function followupsPage() {
+  const fu = await api("GET", "/api/followups");
+  counts({ followups: fu.needs_booking.length });
+  const person = (f, right) => `<div class="row" style="flex-wrap:nowrap">${avatar(f.name || f.phone, "sm")}<div class="t" style="min-width:0"><b>${esc(f.name || f.phone)}</b>
+    <div class="muted">${esc(f.phone)} · parchi ${f.parchi_date ? when(f.parchi_date) : ""}</div><div class="muted">${parchiLine(f)}</div></div><span class="spacer"></span>${right}</div>`;
+  view().innerHTML = `<div class="grid g-main">
+    <div class="card"><div class="card-h"><h2>Book a free follow-up</h2><span class="badge yellow">${fu.needs_booking.length}</span></div>
+      ${fu.needs_booking.map((f) => `<div class="fu-row">${person(f, '<span class="badge red">Abhi theek nahi</span>')}
+        <div class="row" style="margin-top:10px">
+          <input type="date" data-date="${f.visit_id}" value="${isoDay(1)}" min="${isoDay(0)}" max="${esc(f.valid_until)}" style="width:auto">
+          <select data-session="${f.visit_id}" style="width:auto"><option value="subah">Subah</option><option value="shaam">Shaam</option></select>
+          <button class="btn sm" data-book="${f.visit_id}">${icon("calendar")} Book, no fee</button>
+          <span class="muted">Valid till ${esc(f.valid_until)}</span></div></div>`).join("")
+        || empty("checkCircle", "Nobody needs a follow-up right now. Patients who answer \"Abhi theek nahi\" show up here.")}
+    </div>
+    <div class="grid" style="gap:18px">
+      <div class="card"><div class="card-h"><h2>Booked</h2><span class="badge green">${fu.booked.length}</span></div>
+        ${fu.booked.map((f) => person(f, `<div class="right"><b>${esc(f.appointment.slot_date)}</b><div class="muted">${esc(f.appointment.session)} · token ${f.appointment.token_no}</div></div>`)).join("")
+          || empty("calendar", "No bookings yet.")}
+        <p class="muted" style="margin:10px 0 0">When they come, send them to the doctor's queue as usual. The doctor sees "Free follow-up".</p></div>
+      <div class="card"><div class="card-h"><h2>Check-ins coming up</h2><span class="badge">${fu.upcoming_checkins.length}</span></div>
+        ${fu.upcoming_checkins.map((f) => person(f, `<div class="right"><div class="muted">Due ${onDate(f.due_at)}</div><button class="btn sm ghost" data-now="${f.reminder_id}">Send now (demo)</button></div>`)).join("")
+          || empty("clock", "None. A check-in is set when the doctor approves a parchi with days.")}
+        <p class="muted" style="margin:10px 0 0">The patient gets "Ab kaisa lag raha hai?" the morning after the last dose day.</p></div>
+    </div>
+  </div>`;
+  $$("[data-book]").forEach((b) => (b.onclick = async () => {
+    const id = b.dataset.book;
+    try {
+      const a = await api("POST", `/api/followups/${id}/book`, { slot_date: $(`[data-date="${id}"]`).value, session: $(`[data-session="${id}"]`).value });
+      toast(`Booked: ${a.slot_date}, ${a.session}, token ${a.token_no}. The patient got a confirmation.`);
+      followupsPage();
+    } catch (e) { toast(e.message); }
+  }));
+  $$("[data-now]").forEach((b) => (b.onclick = async () => {
+    try { await api("POST", `/api/checkins/${b.dataset.now}/send-now`); toast("Check-in sent to the patient's phone"); followupsPage(); } catch (e) { toast(e.message); }
+  }));
+}
+
+// Referrals (compounder)
+async function referralsPage() {
+  const refs = await api("GET", "/api/referrals");
+  const waiting = refs.filter((r) => r.status === "needs_consent");
+  counts({ referrals: waiting.length });
+  const head = (r) => `<div class="row" style="flex-wrap:nowrap">${avatar(r.name || r.phone, "sm")}<div class="t" style="min-width:0"><b>${esc(r.name || r.phone)}</b>
+    <div class="muted">To ${esc(r.to_place)} · ${esc(r.reason)}</div></div><span class="spacer"></span>`;
+  view().innerHTML = `<div class="grid g-main">
+    <div class="card"><div class="card-h"><h2>Ask the patient</h2><span class="badge yellow">${waiting.length}</span></div>
+      ${waiting.map((r) => `<div class="fu-row">${head(r)}</div>
+        <div class="consent">"Kya ye record doosre doctor ke saath share karein?"</div>
+        <div class="row"><button class="btn" data-yes="${r.id}">${icon("check")} Haan, share</button><button class="btn ghost" data-no="${r.id}">Nahi</button>
+          <a class="link" data-peek="${r.id}">See what will be shared</a></div><div data-preview="${r.id}"></div></div>`).join("")
+        || empty("send", "No referrals waiting. The doctor adds one from the consultation.")}
+    </div>
+    <div class="card"><div class="card-h"><h2>Handed over</h2></div>
+      ${refs.filter((r) => r.status !== "needs_consent").map((r) => `<div class="fu-row">${head(r)}${r.status === "shared"
+        ? `<a class="btn sm ghost" href="${esc(r.url)}" target="_blank" rel="noopener">Open</a>` : '<span class="badge">Declined</span>'}</div>
+        ${r.status === "shared" ? `<div class="muted" style="margin-top:6px">Link sent on WhatsApp · expires ${onDate(r.expires_at)}</div>` : ""}</div>`).join("")
+        || empty("send", "Nothing handed over yet.")}
+    </div>
+  </div>`;
+  const answer = (id, yes) => async () => {
+    try {
+      const r = await api("POST", `/api/referrals/${id}/consent`, { yes });
+      toast(yes ? `Shared. ${r.name || "The patient"} got the link on WhatsApp.` : "Okay. Nothing was shared.");
+      referralsPage();
+    } catch (e) { toast(e.message); }
+  };
+  $$("[data-yes]").forEach((b) => (b.onclick = answer(b.dataset.yes, true)));
+  $$("[data-no]").forEach((b) => (b.onclick = answer(b.dataset.no, false)));
+  $$("[data-peek]").forEach((a) => (a.onclick = async () => {
+    const s = (await api("GET", `/api/referrals/${a.dataset.peek}`)).summary;
+    $(`[data-preview="${a.dataset.peek}"]`).innerHTML = `<div class="muted" style="margin-top:8px">${s.visits.length} visits ·
+      ${s.visits.reduce((n, v) => n + v.medicines.length, 0)} medicines · ${s.replies.length} replies${s.patient_mentioned.length ? ` · patient mentioned: ${s.patient_mentioned.map(esc).join(", ")}` : ""}</div>`;
+  }));
+}
+
 // ---------- doctor ----------
 async function doctorHome() {
   const [st, q] = await Promise.all([api("GET", "/api/stats"), api("GET", "/api/queue")]);
@@ -258,12 +344,15 @@ async function consultPage() {
           <div class="row" style="margin-top:10px"><button class="btn sm ghost" id="c-read">${icon("volume")} Read aloud</button>
           ${["queued", "recording", "draft"].includes(v.state) ? `<button class="btn sm ghost" id="c-same">${icon("copy")} Same as last time</button>` : ""}</div>`
           : empty("history", "First visit.")}</div>
+      ${v.followup ? followupCard(v.followup) : ""}
       ${replies.length ? `<div class="card"><div class="card-h">${icon("message")}<h2>Patient replies</h2></div>${replies.map((m) => `<div class="item"><div class="t"><b>${esc(m.text)}</b><span class="muted">${when(m.created_at)}</span></div></div>`).join("")}</div>` : ""}
+      ${referCard(v)}
       <div class="card"><div class="card-h"><h2>Queue</h2></div>${queueList(q, true)}</div>
     </div>
     <div id="c-main"></div>
   </div>`;
   $$("[data-visit]").forEach((el) => (el.onclick = () => go("consult", { visitId: Number(el.dataset.visit) })));
+  wireRefer(v);
   if (v.last) {
     $("#c-read").onclick = () => speak(v.last.items.map((i) => i.voice_line).join(" "));
     const same = $("#c-same");
@@ -279,6 +368,39 @@ async function consultPage() {
   } else if (v.state === "recording") recording(v, box);
   else if (v.state === "draft") draft(v, box);
   else box.innerHTML = `<div class="card">${empty("checkCircle", "Approved and sent to the pharmacist.")}</div>`;
+}
+
+// Free follow-up
+function followupCard(f) {
+  return `<div class="card fu"><div class="card-h">${icon("calendar")}<h2>Free follow-up</h2><span class="badge green">Token ${f.token_no}</span></div>
+    <div class="muted">Parchi of ${f.parchi_date ? when(f.parchi_date) : "earlier"} · ${esc(f.complaints || "")}</div>
+    ${f.items.map((i) => `<div class="muted">${esc(i.brand)} · ${esc(i.dose || "")} · ${i.days ?? "?"} days</div>`).join("")}
+    ${f.replies.length ? `<div style="margin-top:8px"><span class="muted">Patient said:</span> ${f.replies.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>` : ""}
+    <div class="muted" style="margin-top:8px">No consultation fee. New medicines are billed as usual.</div></div>`;
+}
+
+// Referral
+function referCard(v) {
+  const done = (v.referrals || []).filter((r) => r.status !== "declined");
+  return `<div class="card"><div class="card-h">${icon("send")}<h2>Refer</h2></div>
+    ${done.map((r) => `<div class="item"><div class="t"><b>${esc(r.to_place)}</b><span class="muted">${esc(r.reason)}</span></div><span class="spacer"></span>
+      ${r.status === "shared" ? '<span class="badge green">Shared</span>' : '<span class="badge yellow">Needs consent</span>'}</div>`).join("")}
+    <div class="grid" style="gap:8px;margin-top:6px">
+      <input id="ref-place" placeholder="Where to, for example District Hospital">
+      <input id="ref-reason" placeholder="Reason">
+      <button class="btn sm ghost" id="ref-go">${icon("send")} Save referral</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0">Or say "isko district hospital refer kar do, reason". The compounder asks the patient before anything is shared.</p></div>`;
+}
+
+function wireRefer(v) {
+  $("#ref-go").onclick = async () => {
+    try {
+      const r = await api("POST", "/api/referrals", { visit_id: v.id, to_place: $("#ref-place").value, reason: $("#ref-reason").value });
+      toast(`Referral to ${r.to_place} saved. The compounder asks the patient for consent.`);
+      consultPage();
+    } catch (e) { toast(e.message); }
+  };
 }
 
 function line(l, i) {
@@ -303,6 +425,10 @@ function recording(v, box) {
     if (!text && !unclear) return;
     await postLine(v.id, { speaker: S.speaker, text, unclear });
     if (LAST_RX.test(text) && v.last) { toast("Reading the last prescription"); speak(v.last.items.map((i) => i.voice_line).join(" ")); }
+    // "isko district hospital refer kar do, <reason>": the server's rule picks out where and why.
+    if (S.speaker === "Doctor" && REFER_RX.test(text)) {
+      try { const r = await api("POST", "/api/referrals", { visit_id: v.id, text }); toast(`Referral to ${r.to_place} saved. The compounder asks the patient for consent.`); } catch (e) { toast(e.message); }
+    }
     recording(Object.assign(await api("GET", `/api/visits/${v.id}`), { last: v.last }), box);
   };
   $("#r-mic").onclick = () => {

@@ -3,6 +3,8 @@ from pydantic import BaseModel, Field
 
 from app.db import session
 from app.modules.extraction import interfaces as extraction
+from app.modules.followups import interfaces as followups
+from app.modules.referrals import interfaces as referrals
 from app.modules.visits import service
 from app.modules.visits.service import VisitError
 
@@ -81,19 +83,36 @@ def last(patient_id: int):
 
 @router.post("/patients/{patient_id}/queue")
 def enqueue(patient_id: int):
-    return _run(service.enqueue, patient_id)
+    # A patient with a booked free follow-up gets the new visit linked to the old parchi.
+    def run(conn, pid):
+        v = service.enqueue(conn, pid)
+        followups.on_enqueue(conn, v)
+        return service.visit(conn, v["id"])
+
+    return _run(run, patient_id)
 
 
 @router.get("/queue")
 def queue():
-    return _run(service.queue)
+    def run(conn):
+        rows = service.queue(conn)
+        for r in rows:
+            r["followup"] = followups.tag(conn, r["id"])
+        return rows
+
+    return _run(run)
 
 
 @router.get("/visits/{visit_id}")
 def get_visit(visit_id: int):
-    v = _run(service.visit, visit_id)
-    v["last"] = _run(service.last_prescription, v["patient_id"], visit_id)
-    return v
+    def run(conn, vid):
+        v = service.visit(conn, vid)
+        v["last"] = service.last_prescription(conn, v["patient_id"], vid)
+        v["followup"] = followups.tag(conn, vid)
+        v["referrals"] = referrals.for_visit(conn, vid)
+        return v
+
+    return _run(run, visit_id)
 
 
 @router.post("/visits/{visit_id}/start")
@@ -139,7 +158,13 @@ def add_item(visit_id: int, body: NewItem):
 
 @router.post("/visits/{visit_id}/approve")
 def approve(visit_id: int):
-    return _run(service.approve, visit_id)
+    # Approve, then schedule the one course-end check-in. Both are idempotent.
+    def run(conn, vid):
+        v = service.approve(conn, vid)
+        followups.schedule_checkin(conn, v)
+        return v
+
+    return _run(run, visit_id)
 
 
 @router.get("/stats")

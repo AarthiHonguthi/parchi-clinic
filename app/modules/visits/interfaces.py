@@ -4,7 +4,17 @@ import sqlite3
 
 from app.modules.visits import service
 
-__all__ = ["VisitError", "approved_waiting", "audit", "mark_given", "visit"]
+__all__ = [
+    "VisitError",
+    "approved_waiting",
+    "audit",
+    "history",
+    "link_followup",
+    "mark_given",
+    "patient",
+    "set_feeling",
+    "visit",
+]
 
 VisitError = service.VisitError
 
@@ -26,3 +36,22 @@ def audit(
     conn: sqlite3.Connection, actor: str, action: str, entity: str, before=None, after=None
 ) -> None:
     service.audit(conn, actor, action, entity, before, after)
+
+
+def patient(conn: sqlite3.Connection, patient_id: int) -> dict:
+    return service.patient(conn, patient_id)
+
+
+def history(conn: sqlite3.Connection, patient_id: int, limit: int = 5) -> list[dict]:
+    """The patient's approved visits, newest first."""
+    return service.history(conn, patient_id, limit)
+
+
+def set_feeling(conn: sqlite3.Connection, visit_id: int, feeling: str) -> None:
+    """Record the check-in answer: ok, not_ok or no_reply. Call inside a transaction."""
+    service.set_feeling(conn, visit_id, feeling)
+
+
+def link_followup(conn: sqlite3.Connection, visit_id: int, parent_visit_id: int) -> None:
+    """Mark a visit as the free follow-up of an earlier parchi. Call inside a transaction."""
+    service.link_followup(conn, visit_id, parent_visit_id)

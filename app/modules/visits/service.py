@@ -417,6 +417,34 @@ def mark_given(conn: sqlite3.Connection, visit_id: int, given: dict[int, int]) -
     audit(conn, "pharmacist", "give", f"visit:{visit_id}", after=given)
 
 
+# ---------- follow-up and referral hooks ----------
+
+
+def history(conn: sqlite3.Connection, patient_id: int, limit: int = 5) -> list[dict]:
+    """Approved records only, newest first. The source for a referral summary."""
+    rows = conn.execute(
+        """SELECT id FROM visit WHERE patient_id = ? AND clinic_id = ?
+           AND state IN ('approved', 'given')
+           ORDER BY COALESCE(approved_at, created_at) DESC, id DESC LIMIT ?""",
+        (patient_id, C, limit),
+    ).fetchall()
+    return [visit(conn, r["id"]) for r in rows]
+
+
+def set_feeling(conn: sqlite3.Connection, visit_id: int, feeling: str) -> None:
+    conn.execute("UPDATE visit SET feeling = ? WHERE id = ?", (feeling, visit_id))
+    audit(conn, "patient", "checkin", f"visit:{visit_id}", after={"feeling": feeling})
+
+
+def link_followup(conn: sqlite3.Connection, visit_id: int, parent_visit_id: int) -> None:
+    """A free follow-up visit points at the parchi it follows up on."""
+    conn.execute(
+        "UPDATE visit SET parent_visit_id = ? WHERE id = ? AND parent_visit_id IS NULL",
+        (parent_visit_id, visit_id),
+    )
+    audit(conn, "compounder", "followup", f"visit:{visit_id}", after={"of": parent_visit_id})
+
+
 def stats(conn: sqlite3.Connection) -> dict:
     def one(sql: str) -> int:
         return conn.execute(sql).fetchone()[0]

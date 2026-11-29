@@ -21,6 +21,7 @@ transcribed into the doctor's Messages tab next to their history.
 | D2 | Sarvam Bulbul for audio, browser TTS when no key; text always shown under audio | Patient may not read; text helps family | Audio only |
 | D3 | All sends via `outbox` with `dedupe_key` | Crash never double-sends | Inline send |
 | D4 | Mock WhatsApp screen in-app is the no-key path | Demo works with no WA token | Require WA sandbox |
+| D5 | Supersedes "no automatic follow-up messages": exactly one automatic message per parchi, the course-end check-in (plan 0008). Booking confirmations and referral links follow a staff action, never a timer | Round 2 prompt asks for the check-in | Daily reminders |
 
 ## Safety and fallbacks
 
@@ -37,6 +38,6 @@ transcribed into the doctor's Messages tab next to their history.
 ## Acceptance
 
 - [ ] Example output: "Ye safed goli, Dolo 650, subah aur raat, khane ke baad, paanch din."
-- [ ] No automatic follow-up messages.
+- [ ] No automatic follow-up messages except the one course-end check-in (D5, plan 0008).
 
 ## Outcome
