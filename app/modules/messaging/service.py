@@ -9,6 +9,7 @@ import json
 import sqlite3
 
 from app import config
+from app.modules.documents import interfaces as documents
 
 C = config.CLINIC_ID
 
@@ -51,6 +52,14 @@ def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
         for i in items
     ]
     _add(conn, p["id"], visit["id"], "text", greeting, {})
+    _add(
+        conn,
+        p["id"],
+        visit["id"],
+        "pdf",
+        "Aapki parchi (PDF). Ye link 7 din tak chalega.",
+        {"url": documents.prescription_link(visit["id"]), "name": f"Parchi-{visit['id']}.pdf"},
+    )
     _add(conn, p["id"], visit["id"], "voice", voice_text, {"language": "hi-IN"})
     _add(
         conn,

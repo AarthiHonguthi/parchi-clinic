@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+from rapidfuzz import fuzz
+
 from app.modules.extraction.words import DOSE_PHRASES, PERIODS, TIMINGS, number
 
 
@@ -32,10 +34,16 @@ def _timing(t: str) -> str | None:
     return None
 
 
+# A course longer than this is a strength ("paracetamol 500 day and night"), not days.
+MAX_DAYS = 90
+
+
 def _days(t: str) -> int | None:
     for m in re.finditer(r"([a-z]+|\d+)\s+(din|dino|days?|hafte|hafta|weeks?)\b", t):
+        if m.group(2) == "day" and re.match(r"\s+(and |aur )?(night|raat)", t[m.end() :]):
+            continue  # "day and night" is when to take it, not how long
         n = number(m.group(1))
-        if n:
+        if n and n * PERIODS[m.group(2)] <= MAX_DAYS:
             return n * PERIODS[m.group(2)]
     if re.search(r"\b(ek )?hafta\b|\bone week\b", t):
         return 7
@@ -57,11 +65,52 @@ def quantity(dose: str | None, days: int | None) -> int | None:
 
 SLOT_WORDS = {"subah", "shaam", "sham", "raat", "dopahar", "morning", "night", "afternoon"}
 KNOWN_AFTER_SLOT = {
-    "shaam", "sham", "raat", "dopahar", "aur", "ko", "mein", "me", "ek", "do", "teen", "char",
-    "chaar", "paanch", "panch", "khane", "khaane", "khana", "khali", "khaali", "sone", "ke", "se",
-    "pehle", "baad", "din", "days", "day", "lena", "lijiye", "le", "bhi", "tak", "and", "after",
-    "before", "food", "night", "evening", "one", "two", "three", "five", "tablet", "goli",
-}  # fmt: skip
+    "shaam",
+    "sham",
+    "raat",
+    "dopahar",
+    "aur",
+    "ko",
+    "mein",
+    "me",
+    "ek",
+    "do",
+    "teen",
+    "char",
+    "chaar",
+    "paanch",
+    "panch",
+    "khane",
+    "khaane",
+    "khana",
+    "khali",
+    "khaali",
+    "sone",
+    "ke",
+    "se",
+    "pehle",
+    "baad",
+    "din",
+    "days",
+    "day",
+    "lena",
+    "lijiye",
+    "le",
+    "bhi",
+    "tak",
+    "and",
+    "after",
+    "before",
+    "food",
+    "night",
+    "evening",
+    "one",
+    "two",
+    "three",
+    "five",
+    "tablet",
+    "goli",
+}
 
 
 def uncertain(text: str) -> bool:
@@ -79,3 +128,99 @@ def uncertain(text: str) -> bool:
         if tok in SLOT_WORDS and not nxt.isdigit() and nxt not in KNOWN_AFTER_SLOT:
             return True
     return False
+
+
+# Dose words Whisper often gets slightly wrong ("subha", "khanne", "teem din"). Only used on the
+# words right after a medicine name, and every repair is shown to the doctor.
+DOSE_VOCAB = [
+    "subah",
+    "shaam",
+    "raat",
+    "dopahar",
+    "teeno",
+    "time",
+    "baar",
+    "khane",
+    "baad",
+    "pehle",
+    "khali",
+    "pet",
+    "sone",
+    "din",
+    "hafte",
+    "hafta",
+    "teen",
+    "chaar",
+    "paanch",
+    "chhe",
+    "saat",
+    "aath",
+    "das",
+    "sirf",
+    "zaroorat",
+]
+_KEEP = set(DOSE_VOCAB) | {
+    "ek",
+    "do",
+    "ko",
+    "ke",
+    "ki",
+    "se",
+    "aur",
+    "mein",
+    "me",
+    "bhi",
+    "le",
+    "lena",
+    "lijiye",
+    "dena",
+    "dijiye",
+    "hai",
+    "hain",
+    "tha",
+    "nahi",
+    "haan",
+    "khaane",
+    "khana",
+    "sham",
+    "char",
+    "panch",
+    "dino",
+    "days",
+    "day",
+    "and",
+    "after",
+    "before",
+    "food",
+    "night",
+    "morning",
+}
+
+
+def repair(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """Fix near-miss dose words. Returns the fixed text and what was changed."""
+    toks = re.findall(r"[a-z0-9]+|[^a-z0-9]+", text.lower())
+    changes: list[tuple[str, str]] = []
+    out = []
+    prev = ""
+    for tok in toks:
+        if not re.fullmatch(r"[a-z]+", tok) or tok in _KEEP or len(tok) < 3:
+            out.append(tok)
+            if tok.strip():
+                prev = tok
+            continue
+        new = None
+        if prev == "subah" and re.fullmatch(r"[a-z]{1,3}a+m", tok):
+            new = "shaam"  # "subah jam", "subah sam": the evening dose
+        else:
+            best = max(DOSE_VOCAB, key=lambda v: fuzz.ratio(tok, v))
+            if fuzz.ratio(tok, best) >= 75:
+                new = best
+        if new and new != tok:
+            changes.append((tok, new))
+            out.append(new)
+            prev = new
+        else:
+            out.append(tok)
+            prev = tok
+    return "".join(out), changes

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <!-- Browser-tab icon: a bold, simplified logo on a full white circle so it reads at 16px on dark tab bars. -->
+  <defs>
+    <linearGradient id="cap" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#216FB3"/>
+      <stop offset="1" stop-color="#22A7C2"/>
+    </linearGradient>
+  </defs>
+  <circle cx="120" cy="120" r="120" fill="#fff"/>
+  <!-- microphone capsule with the medical cross -->
+  <rect x="84" y="26" width="72" height="126" rx="36" fill="url(#cap)"/>
+  <rect x="109" y="54" width="22" height="64" rx="7" fill="#fff"/>
+  <rect x="88" y="75" width="64" height="22" rx="7" fill="#fff"/>
+  <!-- stethoscope stand -->
+  <path d="M56 106 V126 a64 64 0 0 0 128 0 V106" fill="none" stroke="#183847" stroke-width="16" stroke-linecap="round"/>
+  <path d="M120 190 V212" stroke="#183847" stroke-width="16" stroke-linecap="round"/>
+</svg>

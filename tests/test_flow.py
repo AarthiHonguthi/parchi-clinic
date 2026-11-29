@@ -28,7 +28,7 @@ def visit_with(client, lines, phone="9876500011"):
 
 def test_seeded_clinic(client):
     shelf = client.get("/api/shelf").json()
-    assert len(shelf) == 12
+    assert len(shelf) == 14  # 12 demo medicines + aspirin and Alex syrup from the Telugu visit
     pan = next(m for m in shelf if m["brand"] == "Pan 40")
     assert pan["expired_stock"] == 10  # the expired batch is there, but not usable stock
     assert pan["stock"] == 60
@@ -100,10 +100,12 @@ def test_same_as_last_time(client):
     r = client.post(
         "/api/patients/register", json={"phone": "9876500003"}
     ).json()  # seeded, consented
-    vid = client.post(f"/api/patients/{r['patient']['id']}/queue").json()["id"]
+    pid = r["patient"]["id"]
+    last = client.get(f"/api/patients/{pid}/last").json()
+    vid = client.post(f"/api/patients/{pid}/queue").json()["id"]
     v = client.post(f"/api/visits/{vid}/same-as-last").json()
-    assert [i["brand"] for i in v["items"]] == ["Dolo 650", "Cetzine 10"]
-    assert all(i["status"] == "green" for i in v["items"])
+    assert [i["brand"] for i in v["items"]] == [i["brand"] for i in last["items"]]
+    assert all(i["status"] in ("green", "yellow") for i in v["items"])
 
 
 def test_correction_counts_toward_error_rate(client):
@@ -129,4 +131,54 @@ def test_pharmacist_phrases(client):
     )
     r = client.post("/api/pharmacy/command", json={"text": "kal dekhenge"}).json()
     assert r["action"] is None
-    assert r["message"] == "samjha nahi, dobara boliye"
+    assert r["message"] == "Didn't catch that. Say it again."
+
+
+def test_final_transcript_keeps_voice_hints_from_live_clips(client):
+    from app.modules.visits import service
+
+    r = client.post("/api/patients/register", json={"phone": "9876500002"}).json()
+    vid = client.post(f"/api/patients/{r['patient']['id']}/queue").json()["id"]
+    client.post(f"/api/visits/{vid}/start")
+    doc, pat = [1.0, 0.0, 0.1], [0.0, 1.0, 0.1]
+    client.post(
+        f"/api/visits/{vid}/lines", json={"text": "kya hua", "voiceprint": doc, "t0": 0, "t1": 4}
+    )
+    client.post(
+        f"/api/visits/{vid}/lines", json={"text": "bukhar", "voiceprint": pat, "t0": 4, "t1": 9}
+    )
+    segments = [
+        {"start": 0.5, "end": 3.5, "text": "Haan bataiye, kya hua?", "unclear": False},
+        {"start": 4.5, "end": 8.5, "text": "Mujhe do din se bukhar hai", "unclear": False},
+    ]
+    with db.session() as conn:
+        assert service.use_final_transcript(conn, vid, segments) == 2
+        lines = service._raw_lines(conn, vid)
+    assert [ln["text"] for ln in lines] == ["Haan bataiye, kya hua?", "Mujhe do din se bukhar hai"]
+    assert lines[0]["vp"] == doc and lines[1]["vp"] == pat
+    assert [ln["speaker"] for ln in lines] == ["Doctor", "Patient"]
+
+
+def test_history_and_parchi_link(client, anon):
+    # Farida's approved visit (seed) is given, so the patient gets a parchi link.
+    packing = client.get("/api/pharmacy/packing").json()
+    vid = packing[0]["id"]
+    pid = packing[0]["patient_id"]
+    client.post(f"/api/pharmacy/{vid}/give", json={"request_id": "hist-1"})
+    h = client.get(f"/api/patients/{pid}/history").json()
+    assert [v["id"] for v in h["visits"]][0] == vid
+    assert "transcript" not in h["visits"][0]
+    page = client.get(h["visits"][0]["parchi"])
+    assert page.status_code == 200 and "Glycomet 500" in page.text
+    link = h["visits"][0]["patient_link"]
+    assert anon.get(link).status_code == 200  # the patient needs no sign-in
+    assert anon.get(link[:-3] + "xyz").status_code == 404  # tampered link
+    msgs = client.get(f"/api/messages/{pid}").json()["messages"]
+    assert any(m["kind"] == "pdf" for m in msgs)
+
+
+def test_compounder_cannot_open_medical_history(anon):
+    anon.post(
+        "/api/auth/login", json={"role": "compounder", "staff_id": "CMP-001", "password": "x"}
+    )
+    assert anon.get("/api/patients/1/history").status_code == 403

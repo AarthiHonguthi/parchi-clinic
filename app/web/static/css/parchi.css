@@ -1,0 +1,24 @@
+/* The printable parchi (A4). "Print / Save as PDF" uses the browser. */
+@page { size: A4; margin: 16mm; }
+body { font: 14px/1.5 Inter, "Segoe UI", system-ui, sans-serif; color: #0f1f2e; margin: 0; background: #eef2f5; }
+.sheet { max-width: 780px; margin: 24px auto; background: #fff; padding: 36px 40px; border-radius: 10px; box-shadow: 0 4px 24px #0f1f2e1a; }
+header { display: flex; justify-content: space-between; border-bottom: 3px solid #216fb3; padding-bottom: 14px; }
+h1 { margin: 0; font-size: 22px; color: #216fb3; }
+.muted { color: #66758a; font-size: 12.5px; }
+.pt { display: flex; justify-content: space-between; margin: 16px 0; padding: 10px 14px; background: #f3f7f8; border-radius: 8px; }
+.facts p { margin: 4px 0; }
+.facts span { display: inline-block; width: 92px; color: #66758a; }
+h2 { font-size: 15px; margin: 20px 0 8px; }
+.rx { font-size: 28px; color: #216fb3; font-weight: 800; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 11.5px; text-transform: uppercase; color: #66758a; border-bottom: 1px solid #dfe6ea; padding: 6px; }
+td { padding: 7px 6px; border-bottom: 1px solid #eef2f5; }
+td.n { text-align: center; }
+tr.say td { color: #66758a; font-size: 12.5px; padding-top: 0; font-style: italic; }
+footer { display: flex; justify-content: space-between; margin-top: 40px; align-items: flex-end; }
+.sign { border-top: 1px solid #0f1f2e; padding-top: 4px; width: 220px; text-align: center; }
+.bar { text-align: center; margin: 16px; }
+.bar button { font: inherit; font-weight: 700; background: #216fb3; color: #fff; border: 0; padding: 11px 22px; border-radius: 10px; cursor: pointer; }
+.stamp.ok { color: #15803d; font-weight: 700; }
+.stamp.draft { color: #b91c1c; font-weight: 700; }
+@media print { body { background: #fff; } .sheet { box-shadow: none; margin: 0; padding: 0; } .bar { display: none; } }

@@ -8,12 +8,14 @@ __all__ = [
     "VisitError",
     "approved_waiting",
     "audit",
+    "enqueue",
     "find_by_phone",
     "history",
     "link_followup",
     "mark_given",
     "patient",
     "set_feeling",
+    "use_final_transcript",
     "visit",
 ]
 
@@ -44,12 +46,22 @@ def audit(
     service.audit(conn, actor, action, entity, before, after)
 
 
+def use_final_transcript(conn: sqlite3.Connection, visit_id: int, segments: list[dict]) -> int:
+    """Swap the live clips for the whole-recording transcript. Returns sentences kept."""
+    return service.use_final_transcript(conn, visit_id, segments)
+
+
 def patient(conn: sqlite3.Connection, patient_id: int) -> dict:
     return service.patient(conn, patient_id)
 
 
-def history(conn: sqlite3.Connection, patient_id: int, limit: int = 5) -> list[dict]:
-    """The patient's approved visits, newest first."""
+def enqueue(conn: sqlite3.Connection, patient_id: int) -> dict:
+    """Put a consented patient in the doctor's queue (opens its own transaction)."""
+    return service.enqueue(conn, patient_id)
+
+
+def history(conn: sqlite3.Connection, patient_id: int, limit: int | None = None) -> list[dict]:
+    """The patient's approved or given visits, newest first. All of them unless a limit is given."""
     return service.history(conn, patient_id, limit)
 
 

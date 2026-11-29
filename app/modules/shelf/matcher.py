@@ -99,6 +99,9 @@ def match(heard: str, shelf: list[Candidate]) -> Match:
     exact = [c for c in shelf if h in c.names]
     prefix = [c for c in shelf if any(n.startswith(h + " ") or n == h for n in c.names)]
     salt = [c for c in shelf if h == c.salt or h == strip_strength(c.salt)]
+    by_strength = _salt_and_strength(h, shelf) if not salt and not exact else None
+    if by_strength:
+        return by_strength
 
     if not exact and len(prefix) == 1:
         exact = prefix  # a whole-word start of exactly one name: "sets" -> "sets in"
@@ -127,6 +130,25 @@ def match(heard: str, shelf: list[Candidate]) -> Match:
     if best >= YELLOW_SCORE:
         return Match(None, None, round(best, 1), "yellow", "sounds-like", options)
     return Match(None, None, round(best, 1), "red", "none", [])
+
+
+def _salt_and_strength(h: str, shelf: list[Candidate]) -> Match | None:
+    """A generic name with a strength ("paracetamol 500"): the one shelf brand with that salt and
+    that strength is green. Same salt but another strength, or several brands: yellow, the
+    doctor picks."""
+    plain = strip_strength(h)
+    if not plain or plain == h:
+        return None
+    same_salt = [c for c in shelf if c.salt == plain]
+    if not same_salt:
+        return None
+    said = set(re.findall(r"\d+", h))
+    fit = [c for c in same_salt if said & set(re.findall(r"\d+", " ".join(c.names)))]
+    if len(fit) == 1:
+        c = fit[0]
+        return Match(c.medicine_id, c.brand, 95, "green", "salt", _opts([(c, 95)]))
+    group = fit or same_salt
+    return Match(None, None, 85, "yellow", "salt", _opts([(c, 85) for c in group][:2]))
 
 
 def _opts(pairs) -> list[dict]:

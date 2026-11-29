@@ -47,7 +47,11 @@ NUMBERS = {
 PERIODS = {"din": 1, "day": 1, "days": 1, "dino": 1, "hafta": 7, "hafte": 7, "week": 7, "weeks": 7}
 
 TIMINGS = [
-    ("after food", r"khane ke baad|khaane ke baad|khana khane ke baad|after food|after meals?"),
+    (
+        "after food",
+        r"khane ke baad|khaane ke baad|khana khane ke baad|after food|after meals?"
+        r"|after (?:lunch|dinner|breakfast)",
+    ),
     ("before food", r"khane se pehle|khaane se pehle|before food|before meals?"),
     ("empty stomach", r"khali pet|khaali pet|empty stomach"),
     ("at bedtime", r"sone se pehle|bedtime|before sleep"),
@@ -59,6 +63,7 @@ DOSE_PHRASES = [
     (
         "1-0-1",
         r"subah sham|subah shaam|subah aur raat|subah raat|morning (and )?night"
+        r"|day and night|morning and evening"
         r"|do baar|twice|bd|1-0-1",
     ),
     ("1-1-0", r"subah dopahar|1-1-0"),

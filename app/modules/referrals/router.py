@@ -1,8 +1,9 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from app.db import session
+from app.modules.auth.interfaces import require
 from app.modules.referrals import page, service
 from app.modules.referrals.service import ReferralError
 
@@ -28,22 +29,22 @@ class Consent(BaseModel):
     yes: bool
 
 
-@router.post("/api/referrals")
+@router.post("/api/referrals", dependencies=[Depends(require("doctor"))])
 def create(body: NewReferral):
     return _run(service.create, body.visit_id, body.text, body.to_place, body.reason)
 
 
-@router.get("/api/referrals")
+@router.get("/api/referrals", dependencies=[Depends(require("compounder", "doctor"))])
 def all_referrals():
     return _run(service.all_referrals)
 
 
-@router.get("/api/referrals/{referral_id}")
+@router.get("/api/referrals/{referral_id}", dependencies=[Depends(require("compounder", "doctor"))])
 def preview(referral_id: int):
     return _run(service.preview, referral_id)
 
 
-@router.post("/api/referrals/{referral_id}/consent")
+@router.post("/api/referrals/{referral_id}/consent", dependencies=[Depends(require("compounder"))])
 def consent(referral_id: int, body: Consent):
     return _run(service.consent, referral_id, body.yes)
 

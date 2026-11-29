@@ -45,6 +45,24 @@ def cluster(prints: list[list[float]], threshold: float = SAME_VOICE) -> list[in
     return label
 
 
+def live_label(earlier: list[dict], vp: list[float], word_guess: str) -> str:
+    """Label a new line from its voice while recording.
+
+    Same voice as an earlier line: same label. A voice not heard before: the role nobody has
+    yet, so a second person never gets the first person's label. First voice: the word guess.
+    """
+    heard = [ln for ln in earlier if ln.get("vp") and not ln.get("unclear")]
+    if not heard:
+        return word_guess
+    best = max(heard, key=lambda ln: cosine(ln["vp"], vp))
+    if cosine(best["vp"], vp) >= SAME_VOICE:
+        return best["speaker"]
+    used = {ln["speaker"] for ln in heard}
+    if len(used) == 1:
+        return "Patient" if "Doctor" in used else "Doctor"
+    return word_guess
+
+
 def assign(lines: list[dict], match: Callable[[str], Match]) -> int:
     """Relabel lines that carry a voiceprint ("vp"). Returns how many voices were heard.
 
@@ -63,7 +81,7 @@ def assign(lines: list[dict], match: Callable[[str], Match]) -> int:
     doctor = max(score, key=lambda g: score[g])
     for g, i in zip(groups, idx, strict=True):
         lines[i]["speaker"] = "Doctor" if g == doctor else "Patient"
-        lines[i]["by"] = "voice"
+        lines[i]["voice"] = g + 1  # a hint for the AI, which reads the whole conversation
     for ln in lines:
         ln.pop("vp", None)  # voiceprints are biometric data: dropped once the visit is labelled
     return len(set(groups))

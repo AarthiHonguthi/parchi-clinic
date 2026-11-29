@@ -1,7 +1,8 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.db import session
+from app.modules.auth.interfaces import require
 from app.modules.followups import service
 from app.modules.followups.service import FollowupError
 
@@ -25,7 +26,7 @@ class Booking(BaseModel):
     session: str
 
 
-@router.get("/followups")
+@router.get("/followups", dependencies=[Depends(require("compounder", "doctor"))])
 def board():
     # Catch up on due check-ins first, so the list is right even between worker runs.
     with session() as conn:
@@ -33,12 +34,12 @@ def board():
     return _run(service.board)
 
 
-@router.post("/followups/{visit_id}/book")
+@router.post("/followups/{visit_id}/book", dependencies=[Depends(require("compounder"))])
 def book(visit_id: int, body: Booking):
     return _run(service.book, visit_id, body.slot_date, body.session)
 
 
-@router.post("/checkins/{reminder_id}/send-now")
+@router.post("/checkins/{reminder_id}/send-now", dependencies=[Depends(require("compounder"))])
 def send_now(reminder_id: int):
     return _run(service.send_now, reminder_id)
 

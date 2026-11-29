@@ -157,7 +157,7 @@ def test_devanagari_from_browser_speech():
         ("Doctor sahab, do din se bukhar hai, gale mein dard hai", "Doctor", "Patient"),
         ("Main Combiflam le raha tha", "Patient", "Patient"),
         ("Dolo 650 subah shaam khane ke baad paanch din", "Patient", "Doctor"),
-        ("Achha", "Doctor", "Patient"),
+        ("Achha", "Doctor", "Doctor"),  # no cue: same person keeps talking
     ],
 )
 def test_speaker_is_guessed_from_words(text, previous, who):
@@ -190,3 +190,27 @@ def test_misheard_word_next_to_dose_is_flagged(said, doubtful):
 def test_misheard_dose_is_yellow_in_rule_parser():
     d = rules.extract([{"speaker": "Doctor", "text": "Dolo 650 subah jam, paanch din"}], m)
     assert d.items[0].doubt
+
+
+@pytest.mark.parametrize(
+    ("said", "fixed_dose", "changed"),
+    [
+        ("dolo 650 subah jam khane ke baad paanch din", "1-0-1", True),  # live: "shaam" misheard
+        ("subha shaam khanne ke baad paanch din", "1-0-1", True),
+        ("azithral 500 ek subah teem din", "1-0-0", True),
+        ("dolo 650 subah shaam khane ke baad paanch din", "1-0-1", False),
+        ("pan bhi le lena subah khali pet", "1-0-0", False),
+    ],
+)
+def test_near_miss_dose_words_are_repaired_and_reported(said, fixed_dose, changed):
+    fixed, changes = dose.repair(said)
+    assert dose.parse(fixed).dose == fixed_dose
+    assert bool(changes) is changed
+
+
+def test_repaired_dose_is_yellow_with_the_words_shown():
+    d = rules.extract([{"speaker": "Doctor", "text": "Dolo 650 subah jam, paanch din"}], m)
+    item = d.items[0]
+    assert item.dose == "1-0-1"
+    assert "jam" in item.doubt and "shaam" in item.doubt
+    assert "subah jam" in item.evidence

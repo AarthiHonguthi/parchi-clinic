@@ -29,7 +29,7 @@ class StockError(Exception):
 def command(text: str) -> dict:
     if READY_PHRASES.match(text or ""):
         return {"action": "ready"}
-    return {"action": None, "message": "samjha nahi, dobara boliye"}
+    return {"action": None, "message": "Didn't catch that. Say it again."}
 
 
 def _existing_bill(conn: sqlite3.Connection, request_id: str) -> dict | None:

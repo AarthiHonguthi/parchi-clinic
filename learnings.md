@@ -76,6 +76,16 @@ medicine that isn't on the shelf.
 **Decision / Learning:** two guards. If the LLM and the spoken words disagree on dose or days, the row is yellow. If a one-slot dose word ("subah") is followed by an unknown word, the row is yellow ("Check dose: a word after it was unclear").
 **Do / Don't:** never let a row go green on partial evidence; yellow costs the doctor one tap, a wrong dose costs much more.
 
+## 2026-11-29: Competitor code review, and what we changed because of it
+**Context:** read the code of bharat-doctor, voiceopd, voicerx, rxease. None separates speakers by voice; bharat-doctor grounds every field in a transcript quote and admits it never tested real voices. None ties the prescription to real stock.
+**Decision / Learning:** (1) at Done conversation the whole recording is transcribed again on `whisper-large-v3` and replaces the 6 s clip text; live test: "subah shaam" heard right where clips gave "subah jam". (2) live clips cut at pauses (4 to 12 s), silence not sent. (3) near-miss dose words repaired ("jam" to "shaam", "teem" to "teen"), flagged only when the repair changes dose or days. (4) each row shows the words heard for it. Also: Whisper can merge two speakers into one sentence, so clear prescription words now beat the voice label (Azithral had gone to "patient mentioned"). The LLM sometimes skips a medicine; anything the shelf matcher finds in doctor lines is added.
+**Do / Don't:** record 8 to 10 real Hinglish consults and report medicine and dose accuracy; nobody else has real-voice numbers. The "voices heard" count after the final pass can vary between runs; treat it as a hint.
+
+## 2026-11-29: Sign-in and role-based access
+**Context:** the clinic dashboard was open to anyone; roles were picked by hand.
+**Decision / Learning:** staff sign in with role + staff ID (DR-001, CMP-001, PH-001). Demo rule: any non-empty password. The session is a signed HttpOnly cookie (HMAC-SHA256, 12 h, key in `SESSION_SECRET` or a random key in the data folder). Every staff route has `Depends(require(...))`; wrong role gets 403, no session 401. The dashboard takes the role from the session, never from the URL. Sign-ins are audited.
+**Do / Don't:** real passwords (hashed, with lockout) before a real clinic. New routes, including followups/referrals from PR #1, must add `require(...)`.
+
 ## 2026-11-29: Groq dropped Llama; extraction runs on Qwen
 **Context:** with a real key every extraction call returned 404 `model_not_found` for
 `llama-3.3-70b-versatile` and silently fell back to the rule parser. The key only lists
@@ -97,3 +107,13 @@ din, ek roz". Qwen showed Augmentin red (not on shelf), ORS yellow, Azithral 1-0
 Qwen: 2.2 s for all four; gpt-oss: 9.7 s.
 **Do / Don't:** a model that silently drops a line is worse than one that flags it. Re-run this
 comparison on real clinic recordings before the demo.
+
+## 2026-11-29: Merging PR #1 (follow-ups, referrals, voice corrections, WhatsApp replies)
+**Context:** the PR was cut before sign-in, the calendar and the new listening screen, so 9 files conflicted.
+**Decision / Learning:** kept main's UI (listening orb, schedule, no live transcript) and added the PR's follow-up, referral and correction parts on top. Every new staff route got `require(...)`; the check-in answer, the WhatsApp webhook and `/r/{token}` stay public on purpose (rule 14). The two `history()` functions became one with an optional limit. Extraction default is Qwen, from the PR's side-by-side test where gpt-oss-120b dropped a whole prescription line. Both `002_*.sql` files stay: migrations are tracked by file name, so renaming one would re-run it on a database that already has it. GitGuardian flagged a fake test key (`gsk_...`) in `test_health.py`; it was never real, now it reads `test-groq-key-1234`.
+**Do / Don't:** follow-up bookings live in the PR's `appointment` table and the calendar in `booking`; merge them into one before a real clinic, so a follow-up shows on the calendar.
+
+## 2026-11-29: Telugu-English visits: translate, and give Whisper no prompt
+**Context:** a real 2-minute Telugu-English visit uploaded with Whisper forced to Hindi gave Hindi-script nonsense ("veshakondee", "paaresijanal") and four red rows, one of them "aaphtar mils" (after meals) as a medicine, and "500 day and night" read as 500 days.
+**Decision / Learning:** the doctor picks the visit language (Hindi + English stays the default). Telugu and Kannada go through Whisper's translation to English (`whisper-large-v3`; turbo cannot translate). Measured on the same file: with a Telugu transcript the model found no medicines at all; with the English translation it found all three. A shelf-names prompt made Whisper drop "aspirin" (not on the shelf) in both runs; with no prompt it kept it, so translations get no prompt. Also fixed: numbers over 90 are never days, "day and night" is a dose, "after meals/lunch" is after food, "paracetamol 500" matches the one paracetamol 500 brand, and the rule parser no longer repeats a medicine the model already listed.
+**Do / Don't:** the translated middle of a visit can still be rough; days said there may be lost, and the row then turns yellow "Missing days" instead of guessing. Record a few more Telugu visits before claiming Telugu support anywhere public.

@@ -7,6 +7,7 @@ from app.modules.shelf import interfaces as shelf
 
 __all__ = [
     "assign_voices",
+    "live_speaker",
     "parse_correction",
     "guess_speaker",
     "build_draft",
@@ -75,3 +76,17 @@ def guess_speaker(conn: sqlite3.Connection, text: str, previous: str | None) -> 
 def assign_voices(conn: sqlite3.Connection, lines: list[dict]) -> int:
     """Group lines by voiceprint, name the voices, drop the voiceprints. Returns voices heard."""
     return voices.assign(lines, shelf.name_matcher(conn))
+
+
+def live_speaker(
+    conn: sqlite3.Connection, earlier: list[dict], text: str, voiceprint: list[float] | None
+) -> str:
+    """Label while recording: by voice when we have a voiceprint, else from the words."""
+    previous = earlier[-1]["speaker"] if earlier else None
+    match = shelf.name_matcher(conn)
+    guess = rules.guess_speaker(text, previous, match)
+    if not voiceprint or abs(rules.doctor_score(text, match)) >= 2:
+        # Clear words ("Azithral 500 ek subah teen din") win over the voice: seen live, Whisper
+        # merged a patient line and a doctor line into one sentence with the patient's voice.
+        return guess
+    return voices.live_label(earlier, voiceprint, guess)

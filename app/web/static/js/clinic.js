@@ -10,25 +10,22 @@ const REFER_RX = /\brefer\b/i;
 const ROLES = {
   compounder: {
     title: "Compounder", tint: "t-blue", icon: "userPlus", blurb: "Front desk: registers patients and asks for consent.",
-    nav: [["dashboard", "Dashboard", "home"], ["register", "Register patient", "userPlus"], ["followups", "Follow-ups", "calendar"],
-      ["referrals", "Referrals", "send"], ["patients", "Patients", "users"]],
-    voice: null, // the compounder types; voice is for the doctor and pharmacist
+    nav: [["dashboard", "Dashboard", "home"], ["schedule", "Schedule", "calendar"], ["register", "Register patient", "userPlus"],
+      ["followups", "Follow-ups", "calendar"], ["referrals", "Referrals", "send"], ["patients", "Patients", "users"]],
   },
   doctor: {
     title: "Doctor", tint: "t-brand", icon: "steth", blurb: "Talks to the patient, checks the draft, approves.",
-    nav: [["dashboard", "Dashboard", "home"], ["consult", "Consultation", "steth"], ["patients", "Patients", "users"], ["shelf", "Clinic shelf", "shelf"]],
-    voice: ["Start the next consultation", "consult"],
+    nav: [["dashboard", "Dashboard", "home"], ["schedule", "Schedule", "calendar"], ["consult", "Consultation", "steth"], ["patients", "Patients", "users"], ["shelf", "Clinic shelf", "shelf"]],
   },
   pharmacist: {
     title: "Pharmacist", tint: "t-violet", icon: "pill", blurb: "Packs approved prescriptions and keeps stock right.",
     nav: [["dashboard", "Dashboard", "home"], ["packing", "Packing", "package"], ["shelf", "Shelf and stock", "shelf"], ["ledger", "Stock log", "list"]],
-    voice: ['Say "ready" when packed', "packing"],
   },
 };
 
 const S = { role: null, page: "dashboard", visitId: null, speaker: "Doctor", shelf: [], rec: null, health: null };
 
-const staffName = (role) => S.health?.staff?.find((s) => s.role === role)?.name || ROLES[role].title;
+const staffName = (role) => (S.me && S.me.role === role ? S.me.name : S.health?.staff?.find((s) => s.role === role)?.name) || ROLES[role].title;
 const firstName = (role) => staffName(role).replace(/^Dr\.?\s*/, "");
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"; };
 const today = () => new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
@@ -45,22 +42,24 @@ function go(page, extra = {}) {
 function shell() {
   const r = ROLES[S.role];
   $("#nav").innerHTML = r.nav.map(([id, label, ic]) => `<a data-page="${id}" class="${S.page === id ? "on" : ""}">${icon(ic)}<span>${label}</span><span class="count" data-count="${id}" hidden></span></a>`).join("");
-  $$("#nav a").forEach((a) => (a.onclick = () => go(a.dataset.page)));
-  $("#who").innerHTML = `${avatar(staffName(S.role))}<div style="min-width:0"><b>${esc(staffName(S.role))}</b><span class="muted">${r.title}</span></div>
-    <button class="icon-btn" id="switch" title="Switch role" style="margin-left:auto">${icon("swap")}</button>`;
-  $("#switch").onclick = pickRole;
+  $$("#nav a").forEach((a) => (a.onclick = () => { document.body.classList.remove("nav-open"); go(a.dataset.page); }));
+  $("#menu").onclick = () => document.body.classList.toggle("nav-open");
+  $("#backdrop").onclick = () => document.body.classList.remove("nav-open");
+  $("#who").innerHTML = `${avatar(staffName(S.role))}<div style="min-width:0"><b>${esc(staffName(S.role))}</b><span class="muted">${r.title} · ${esc(S.me?.staff_id || "")}</span></div>
+    <button class="icon-btn" id="switch" title="Sign out" style="margin-left:auto">${icon("logout")}</button>`;
+  $("#switch").onclick = async () => {
+    if (S.rec) { S.rec(); S.rec = null; }
+    await api("POST", "/api/auth/logout");
+    location.replace("/login");
+  };
   $("#page-title").textContent = r.nav.find(([id]) => id === S.page)?.[1] || "Dashboard";
-  $("#voicebar").hidden = !r.voice;
-  if (r.voice) {
-    $("#voicebar").innerHTML = `${icon("mic")}<span>${r.voice[0]}</span><span class="go">${icon("mic")}</span>`;
-    $("#voicebar").onclick = () => go(r.voice[1], { autoListen: true });
-  }
-  const missing = Object.entries(S.health.keys).filter(([, ok]) => !ok).map(([k]) => k.replace(/_/g, " "));
+  // WhatsApp is optional (the in-app patient phone is the channel), so it is not flagged here.
+  const missing = Object.entries(S.health.keys).filter(([k, ok]) => !ok && k !== "whatsapp").map(([k]) => k.replace(/_/g, " "));
   $("#status").innerHTML = !navigator.onLine
-    ? `<span class="pill-status bad">Internet nahi hai, baad mein sync hoga</span>`
+    ? `<span class="pill-status bad">Offline. Changes will sync when the internet is back.</span>`
     : missing.length
       ? `<span class="pill-status warn" title="Using fallbacks: browser speech, rule parser, browser voice">Key not set: ${esc(missing.join(", "))}</span>`
-      : `<span class="pill-status ok">Voice and AI live</span>`;
+      : "";
 }
 
 function counts(map) {
@@ -70,27 +69,13 @@ function counts(map) {
   });
 }
 
-function pickRole() {
-  const o = document.createElement("div");
-  o.className = "overlay";
-  o.innerHTML = `<div class="picker"><h2>Who is using this screen?</h2><p class="muted">Each person in the clinic gets their own workspace.</p>
-    <div class="roles">${Object.entries(ROLES).map(([id, r]) => `<button class="role" data-role="${id}"><span class="ic ${r.tint}">${icon(r.icon)}</span>
-      <b>${esc(staffName(id))}</b><span class="muted">${r.title} · ${r.blurb}</span></button>`).join("")}</div></div>`;
-  document.body.append(o);
-  $$(".role", o).forEach((b) => (b.onclick = () => {
-    o.remove();
-    S.role = b.dataset.role;
-    try { localStorage.setItem("parchi-role", S.role); } catch { /* private mode */ }
-    go("dashboard");
-  }));
-}
-
 async function draw() {
   shell();
+  view().classList.toggle("wide", S.page === "schedule");
   const pages = {
-    compounder: { dashboard: compounderHome, register: registerPage, followups: followupsPage, referrals: referralsPage, patients: patientsPage },
-    doctor: { dashboard: doctorHome, consult: consultPage, patients: patientsPage, shelf: shelfPage },
-    pharmacist: { dashboard: pharmacistHome, packing: packingPage, shelf: shelfPage, ledger: ledgerPage },
+    compounder: { dashboard: compounderHome, schedule: schedulePage, register: registerPage, followups: followupsPage, referrals: referralsPage, patients: patientsPage },
+    doctor: { dashboard: doctorHome, schedule: schedulePage, consult: consultPage, patients: patientsPage, shelf: shelfPage, patient: patientPage },
+    pharmacist: { dashboard: pharmacistHome, packing: packingPage, shelf: shelfPage, ledger: ledgerPage, patient: patientPage },
   }[S.role];
   try { await (pages[S.page] || pages.dashboard)(); } catch (e) { view().innerHTML = `<div class="card empty">${icon("alert")}${esc(e.message)}</div>`; }
 }
@@ -109,12 +94,25 @@ const empty = (ic, text) => `<div class="empty">${icon(ic)}${text}</div>`;
 const stateBadge = (s) => ({ queued: '<span class="badge blue">Waiting</span>', recording: '<span class="badge red">Recording</span>',
   draft: '<span class="badge yellow">Draft</span>', approved: '<span class="badge green">Approved</span>', given: '<span class="badge brand">Given</span>' })[s] || `<span class="badge">${esc(s)}</span>`;
 
+/* Patients with a shared real recording (doctor only; nobody else gets the list). */
+let REAL = null;
+async function loadReal() {
+  if (!REAL) REAL = api("GET", "/api/samples").then((l) => l).catch(() => []);
+  return REAL;
+}
+let REAL_NAMES = new Set();
+const isReal = (name) => REAL_NAMES.has((name || "").toLowerCase());
+const realTag = (name) => (isReal(name) ? `<span class="badge real" title="Real doctor-patient recording">${icon("play")}<span>Real recording</span></span>` : "");
+async function markReal() {
+  REAL_NAMES = new Set((await loadReal()).map((x) => x.patient.toLowerCase()));
+}
+
 function queueList(q, onClick) {
   if (!q.length) return empty("clock", "Nobody is waiting.");
-  return q.map((v, n) => `<div class="item ${onClick ? "click" : ""} ${v.id === S.visitId ? "sel" : ""}" data-visit="${v.id}">
+  return q.map((v, n) => `<div class="item ${onClick ? "click" : ""} ${v.id === S.visitId ? "sel" : ""} ${isReal(v.name) ? "real" : ""}" data-visit="${v.id}">
     <span class="packet" style="background:#e8efff;color:#2563eb">${n + 1}</span>${avatar(v.name || v.phone, "sm")}
     <div class="t"><b>${esc(v.name || v.phone)}</b><span class="muted">${esc([v.age, v.sex].filter(Boolean).join(" · "))} · ${esc(v.phone)}</span></div>
-    <span class="spacer"></span>${v.followup ? '<span class="badge green">Free follow-up</span>' : ""}${stateBadge(v.state)}</div>`).join("");
+    <span class="spacer"></span>${realTag(v.name)}${v.followup ? '<span class="badge green">Free follow-up</span>' : ""}${stateBadge(v.state)}</div>`).join("");
 }
 
 // ---------- compounder ----------
@@ -192,14 +190,71 @@ function registered(r) {
 function patientRows(people) {
   if (!people.length) return empty("users", "No patients yet.");
   return `<table><tr><th>Patient</th><th>Phone</th><th>Visits</th><th>Last visit</th><th>Last complaint</th></tr>
-    ${people.map((p) => `<tr><td><div class="row" style="flex-wrap:nowrap">${avatar(p.name || p.phone, "sm")}<b>${esc(p.name || "Unnamed")}</b>
+    ${people.map((p) => `<tr class="${canOpen() ? "click-row" : ""} ${isReal(p.name) ? "real" : ""}" data-patient="${p.id}"><td><div class="row" style="flex-wrap:nowrap">${avatar(p.name || p.phone, "sm")}<b>${esc(p.name || "Unnamed")}</b>${realTag(p.name)}
       <span class="muted">${esc([p.age, p.sex].filter(Boolean).join(" · "))}</span></div></td><td>${esc(p.phone)}</td><td>${p.visits}</td>
       <td class="muted">${p.last_visit ? when(p.last_visit) : "–"}</td><td class="muted">${esc(p.last_complaint || "")}</td></tr>`).join("")}</table>`;
 }
 
+const canOpen = () => ["doctor", "pharmacist"].includes(S.role);
+
 async function patientsPage() {
-  const people = await api("GET", "/api/patients");
-  view().innerHTML = `<div class="card"><div class="card-h"><h2>All patients</h2><span class="badge">${people.length}</span></div>${patientRows(people)}</div>`;
+  const [people] = await Promise.all([api("GET", "/api/patients"), S.role === "doctor" ? markReal() : null]);
+  view().innerHTML = `<div class="card"><div class="card-h"><h2>All patients</h2><span class="badge">${people.length}</span>
+    ${canOpen() ? '<span class="muted" style="margin-left:auto">Click a patient to see their history</span>' : ""}</div>${patientRows(people)}</div>`;
+  if (canOpen()) $$("[data-patient]").forEach((tr) => (tr.onclick = () => go("patient", { patientId: Number(tr.dataset.patient) })));
+}
+
+async function patientPage() {
+  if (!S.patientId) return go("patients");
+  const [h, people] = await Promise.all([api("GET", `/api/patients/${S.patientId}/history`), api("GET", "/api/patients")]);
+  // Same order as the Patients list, so Previous / Next walks through it.
+  const at = people.findIndex((x) => x.id === S.patientId);
+  const prev = people[at - 1];
+  const next = people[at + 1];
+  const p = h.patient;
+  $("#page-title").textContent = "Patient record";
+  const meds = h.visits.reduce((a, v) => a + v.items.length, 0);
+  view().innerHTML = `<div class="grid" style="gap:18px">
+    <div class="row"><button class="btn sm ghost" id="back">← All patients</button><span class="spacer"></span>
+      <span class="muted">${at + 1} of ${people.length}</span>
+      <button class="btn sm ghost" id="prev" ${prev ? "" : "disabled"} title="${esc(prev?.name || "")}">‹ Previous</button>
+      <button class="btn sm" id="next" ${next ? "" : "disabled"} title="${esc(next?.name || "")}">Next patient ›</button></div>
+    <div class="card"><div class="row" style="flex-wrap:nowrap">${avatar(p.name || p.phone)}
+      <div><h2 style="font-size:20px">${esc(p.name || "Unnamed")}</h2>
+      <div class="muted">${esc([p.age, p.sex].filter(Boolean).join(" · "))} · ${esc(p.phone)} · consent ${p.consent_at ? "given " + esc(p.consent_at.slice(0, 10)) : "not given"}</div></div></div></div>
+    <div class="grid g-stats">
+      ${statCard(h.visits.length, "Visits", "calendar", "t-blue")}
+      ${statCard(meds, "Medicines prescribed", "pill", "t-brand")}
+      ${statCard(h.visits[0] ? when(h.visits[0].approved_at || h.visits[0].created_at) : "–", "Last visit", "clock", "t-violet")}
+      ${statCard(h.replies.length, "Replies from patient", "message", "t-yellow")}
+    </div>
+    <div class="grid g-main">
+      <div>${h.visits.length ? h.visits.map(visitCard).join("") : `<div class="card">${empty("history", "No approved visits yet.")}</div>`}</div>
+      <div class="card"><div class="card-h">${icon("message")}<h2>Patient replies</h2></div>
+        ${h.replies.length ? h.replies.slice().reverse().map((m) => `<div class="item"><div class="t"><b>${esc(m.text)}</b><span class="muted">${when(m.created_at)}</span></div></div>`).join("") : empty("message", "No replies.")}</div>
+    </div></div>`;
+  $("#back").onclick = () => go("patients");
+  if (prev) $("#prev").onclick = () => go("patient", { patientId: prev.id });
+  if (next) $("#next").onclick = () => go("patient", { patientId: next.id });
+  $$("[data-copy]").forEach((b) => (b.onclick = async () => {
+    const url = location.origin + b.dataset.copy;
+    try { await navigator.clipboard.writeText(url); toast("Patient link copied. It works for 7 days."); } catch { window.prompt("Copy this link:", url); }
+  }));
+}
+
+function visitCard(v) {
+  return `<div class="card" style="margin-bottom:14px">
+    <div class="card-h">${icon("calendar")}<h2>${esc((v.approved_at || v.created_at || "").slice(0, 10))}</h2>${stateBadge(v.state)}
+      <span class="muted" style="margin-left:auto">Parchi #${v.id}</span></div>
+    <div class="grid g-2" style="gap:10px;margin-bottom:10px">
+      <div><div class="muted">Complaints</div><b>${esc(v.complaints || "–")}</b></div>
+      <div><div class="muted">Findings</div><b>${esc(v.findings || "–")}</b>${v.diagnosis ? `<div class="muted">Diagnosis: ${esc(v.diagnosis)}</div>` : ""}</div></div>
+    ${v.items.map((i) => `<div class="item">${pill(i)}<div class="t"><b>${esc(i.brand || i.heard || "")}</b>
+      <span class="muted">${esc(i.dose || "")} · ${esc(i.timing || "")} · ${i.days ?? "?"} days · qty ${i.qty_given ?? i.qty ?? "?"}</span></div></div>`).join("")}
+    ${v.patient_mentioned?.length ? `<div class="muted" style="margin-top:8px">Patient mentioned: ${v.patient_mentioned.map(esc).join(", ")}</div>` : ""}
+    <div class="row" style="margin-top:12px">
+      <a class="btn sm" href="${v.parchi}" target="_blank" rel="noopener">${icon("clipboard")} Open parchi (PDF)</a>
+      <button class="btn sm ghost" data-copy="${esc(v.patient_link)}">${icon("send")} Copy patient link</button></div></div>`;
 }
 
 // Follow-ups (compounder)
@@ -215,7 +270,7 @@ async function followupsPage() {
     <div class="muted">${esc(f.phone)} · parchi ${f.parchi_date ? when(f.parchi_date) : ""}</div><div class="muted">${parchiLine(f)}</div></div><span class="spacer"></span>${right}</div>`;
   view().innerHTML = `<div class="grid g-main">
     <div class="card"><div class="card-h"><h2>Book a free follow-up</h2><span class="badge yellow">${fu.needs_booking.length}</span></div>
-      ${fu.needs_booking.map((f) => `<div class="fu-row">${person(f, '<span class="badge red">Abhi theek nahi</span>')}
+      ${fu.needs_booking.map((f) => `<div class="fu-row">${person(f, '<span class="badge red">Not better yet</span>')}
         <div class="row" style="margin-top:10px">
           <input type="date" data-date="${f.visit_id}" value="${isoDay(1)}" min="${isoDay(0)}" max="${esc(f.valid_until)}" style="width:auto">
           <select data-session="${f.visit_id}" style="width:auto"><option value="subah">Subah</option><option value="shaam">Shaam</option></select>
@@ -287,7 +342,8 @@ async function referralsPage() {
 
 // ---------- doctor ----------
 async function doctorHome() {
-  const [st, q] = await Promise.all([api("GET", "/api/stats"), api("GET", "/api/queue")]);
+  const [st, q] = await Promise.all([api("GET", "/api/stats"), api("GET", "/api/queue"), markReal()]);
+  const real = q.find((x) => isReal(x.name));
   counts({ consult: q.length });
   const next = q[0];
   const rate = st.drug_name_error_rate;
@@ -300,6 +356,9 @@ async function doctorHome() {
         <div class="ring" style="--p:${rate == null ? 0 : 100 - rate}"><div><span><b>${rate == null ? "–" : (100 - rate).toFixed(0) + "%"}</b><span class="muted">correct</span></span></div></div>
         <div class="muted">${st.drug_name_corrections} of ${st.drafted_items + st.drug_name_corrections} drafted medicines changed by you</div></div>
     </div>
+    ${real ? `<div class="card real-call"><div class="real-ic">${icon("play")}</div>
+      <div><b>Try a real visit: ${esc(real.name)}</b><div class="muted">A real doctor-patient recording in Telugu + English. Open it, tap "Use this recording", and watch the parchi draft itself.</div></div>
+      <span class="spacer"></span><button class="btn" id="h-real">Open ${esc(real.name)}'s visit</button></div>` : ""}
     <div class="grid g-stats">
       ${statCard(st.waiting, "Waiting", "clock", "t-blue")}
       ${statCard(st.in_consultation, "Drafts open", "clipboard", "t-yellow")}
@@ -309,12 +368,13 @@ async function doctorHome() {
     <div class="card"><div class="card-h"><h2>Today's queue</h2><a id="h-open">Open consultation</a></div>${queueList(q, true)}</div>
   </div>`;
   if (next) $("#h-next").onclick = () => go("consult", { visitId: next.id, autoListen: true });
+  if (real) $("#h-real").onclick = () => go("consult", { visitId: real.id });
   $("#h-open").onclick = () => go("consult");
   $$("[data-visit]").forEach((el) => (el.onclick = () => go("consult", { visitId: Number(el.dataset.visit) })));
 }
 
 async function consultPage() {
-  const q = await api("GET", "/api/queue");
+  const [q] = await Promise.all([api("GET", "/api/queue"), markReal()]);
   counts({ consult: q.length });
   if (!S.visitId && q.length) S.visitId = q[0].id;
   if (!S.visitId) { view().innerHTML = `<div class="card">${empty("steth", "No one is waiting. New patients appear here once the compounder registers them.")}</div>`; return; }
@@ -324,14 +384,12 @@ async function consultPage() {
   const p = v.patient;
   view().innerHTML = `<div class="grid g-consult">
     <div class="grid" style="gap:18px">
-      <div class="card"><div class="row" style="flex-wrap:nowrap">${avatar(p.name || p.phone)}<div><b style="font-size:16px">${esc(p.name || p.phone)}</b>
+      <div class="card"><div class="row" style="flex-wrap:nowrap">${avatar(p.name || p.phone)}<div><b style="font-size:16px">${esc(p.name || p.phone)}</b> ${realTag(p.name)}
         <div class="muted">${esc([p.age, p.sex].filter(Boolean).join(" · "))} · ${esc(p.phone)}</div></div><span class="spacer"></span>${stateBadge(v.state)}</div>
         <div class="muted" style="margin-top:10px">Consent: ${p.consent_at ? "given" : "not given"}</div></div>
       <div class="card"><div class="card-h">${icon("history")}<h2>Last prescription</h2></div>
         ${v.last ? `<div class="muted" style="margin-bottom:6px">${when(v.last.approved_at || v.last.created_at)} · ${esc(v.last.complaints || "")}</div>
-          ${v.last.items.map((i) => `<div class="item">${pill(i)}<div class="t"><b>${esc(i.brand)}</b><span class="muted">${esc(i.dose || "")} · ${esc(i.timing || "")} · ${i.days ?? "?"} days</span></div></div>`).join("")}
-          <div class="row" style="margin-top:10px"><button class="btn sm ghost" id="c-read">${icon("volume")} Read aloud</button>
-          ${["queued", "recording", "draft"].includes(v.state) ? `<button class="btn sm ghost" id="c-same">${icon("copy")} Same as last time</button>` : ""}</div>`
+          ${v.last.items.map((i) => `<div class="item">${pill(i)}<div class="t"><b>${esc(i.brand)}</b><span class="muted">${esc(i.dose || "")} · ${esc(i.timing || "")} · ${i.days ?? "?"} days</span></div></div>`).join("")}`
           : empty("history", "First visit.")}</div>
       ${v.followup ? followupCard(v.followup) : ""}
       ${replies.length ? `<div class="card"><div class="card-h">${icon("message")}<h2>Patient replies</h2></div>${replies.map((m) => `<div class="item"><div class="t"><b>${esc(m.text)}</b><span class="muted">${when(m.created_at)}</span></div></div>`).join("")}</div>` : ""}
@@ -342,11 +400,6 @@ async function consultPage() {
   </div>`;
   $$("[data-visit]").forEach((el) => (el.onclick = () => go("consult", { visitId: Number(el.dataset.visit) })));
   wireRefer(v);
-  if (v.last) {
-    $("#c-read").onclick = () => speak(v.last.items.map((i) => i.voice_line).join(" "));
-    const same = $("#c-same");
-    if (same) same.onclick = async () => { try { await api("POST", `/api/visits/${v.id}/same-as-last`); consultPage(); } catch (e) { toast(e.message); } };
-  }
   const box = $("#c-main");
   if (v.state === "queued") {
     box.innerHTML = `<div class="card hero" style="text-align:center;padding:40px 28px"><h2>Ready when you are</h2>
@@ -392,68 +445,157 @@ function wireRefer(v) {
   };
 }
 
-function line(l, i) {
-  if (l.unclear) return `<div class="msg unclear" data-line="${i}">saaf nahi suna · tap to repeat${l.text ? ` (${esc(l.text)})` : ""}</div>`;
-  return `<div class="msg ${esc(l.speaker)}" data-line="${i}" data-flip="${esc(l.speaker)}" title="Tap if this was the other person" style="cursor:pointer"><small>${esc(l.speaker)}</small>${esc(l.text)}</div>`;
+/* Listening quality from what the AI actually understood in the last few clips, plus the mic level.
+   green: hearing clearly. yellow: some words unclear or too quiet. red: too noisy, AI can't hear. */
+function quality(results, quietFor) {
+  const recent = results.slice(-4);
+  const bad = recent.filter((r) => r).length;
+  if (recent.length && bad / recent.length >= 0.5) return ["red", "Too noisy, AI can't hear clearly. Please repeat that."];
+  if (bad) return ["yellow", "Some words were unclear. Speak a little closer."];
+  if (quietFor > 8) return ["yellow", "Very quiet. Speak a little louder."];
+  return ["green", "Hearing clearly"];
 }
 
 function recording(v, box) {
-  const on = Boolean(S.rec);
-  box.innerHTML = `<div class="card">
-    <div class="row"><button class="mic lg ${on ? "on" : ""}" id="r-mic">${icon("mic")}</button>
-      <div><b>${on ? "Listening" : "Tap the mic to listen"}</b> ${on ? '<span class="wave"><i></i><i></i><i></i><i></i><i></i></span>' : ""}
-      <div class="muted">${KEYS.speech_to_text ? "Groq Whisper, Hindi-English" : "Browser speech recognition (no key set)"}</div></div>
-      </div>
-    <div class="card-h" style="margin:18px 0 8px"><h2>Live transcript</h2><span class="muted" style="margin-left:auto">${v.transcript.length} lines</span></div>
-    <div class="transcript" id="r-lines">${v.transcript.map(line).join("") || empty("mic", "Nothing heard yet.")}</div>
-    <div class="row" style="margin-top:12px;flex-wrap:nowrap"><input id="r-type" placeholder="Or type a line and press Enter"><button class="btn ghost" id="r-add">Add</button></div>
-    <div class="row" style="margin-top:16px"><button class="btn sm ghost" id="r-demo">${icon("play")} Play demo conversation</button><span class="spacer"></span>
-      <button class="btn lg" id="r-end">${icon("clipboard")} End visit</button></div></div>`;
-  const add = async (text, unclear = false, voiceprint = null) => {
-    if (!text && !unclear) return;
-    await postLine(v.id, { speaker: "auto", text, unclear, voiceprint });
-    if (LAST_RX.test(text) && v.last) { toast("Reading the last prescription"); speak(v.last.items.map((i) => i.voice_line).join(" ")); }
-    // "isko district hospital refer kar do, <reason>": the server's rule picks out where and why.
-    if (S.speaker === "Doctor" && REFER_RX.test(text)) {
-      try { const r = await api("POST", "/api/referrals", { visit_id: v.id, text }); toast(`Referral to ${r.to_place} saved. The compounder asks the patient for consent.`); } catch (e) { toast(e.message); }
+  const L = S.listen || (S.listen = { visit: v.id, results: [], lines: v.transcript.length, started: null, quietSince: Date.now(), pcm: [], samples: 0 });
+  if (L.visit !== v.id) Object.assign(L, { visit: v.id, results: [], lines: v.transcript.length, started: null, pcm: [], samples: 0 });
+  if (L.langFor !== v.id) { L.langFor = v.id; setSpeechLang(v.patient?.language || "hi"); }
+  box.innerHTML = `<div class="card listen idle" id="r-card">
+    <button class="orb" id="r-orb" aria-label="Start or pause listening">
+      <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
+      <span class="core">${icon("mic")}</span></button>
+    <div class="bars" id="r-bars">${"<i></i>".repeat(28)}</div>
+    <div class="q-label"><span class="dot"></span><b id="r-q">Tap the mic to start</b></div>
+    <div class="muted" id="r-sub">Talk to the patient as you normally would.</div>
+    <div class="row" style="justify-content:center;margin-top:22px">
+      <button class="btn lg" id="r-end" ${L.lines ? "" : "disabled"}>${icon("check")} Done conversation</button></div>
+    <div class="row" style="justify-content:center;margin-top:14px">
+      <div style="width:190px" title="Language of this visit"><select id="r-lang">${Object.entries(LANGS).map(([k, label]) => `<option value="${k}" ${k === speechLang() ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+      <label class="btn sm ghost" style="margin:0;cursor:pointer">${icon("send")} Upload recording
+        <input type="file" id="r-file" accept="audio/*,.mp3,.m4a,.wav,.webm,.ogg,.aac" hidden></label></div>
+    <div id="r-sample"></div>
+  </div>`;
+  const card = $("#r-card");
+  const bars = $$("#r-bars i");
+  let meter = null;
+  let timer = null;
+
+  const paint = () => {
+    const quiet = (Date.now() - L.quietSince) / 1000;
+    const [q, msg] = S.rec ? quality(L.results, quiet) : ["idle", L.lines ? "Paused. Tap the mic to continue." : "Tap the mic to start"];
+    card.className = `card listen q-${q} ${S.rec ? "on" : "idle"}`;
+    $("#r-q").textContent = msg;
+    const secs = L.started ? Math.floor((Date.now() - L.started) / 1000) : 0;
+    const clock = `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
+    $("#r-sub").textContent = S.rec || L.lines ? `${clock} · ${L.lines} thing${L.lines === 1 ? "" : "s"} heard` : "Talk to the patient as you normally would.";
+    $("#r-end").disabled = !L.lines;
+  };
+
+  const heard = async (text, unclear = false, voiceprint = null, t0 = null, t1 = null) => {
+    L.results.push(Boolean(unclear));
+    if (text || unclear) {
+      await postLine(v.id, { speaker: "auto", text, unclear, voiceprint, t0, t1 });
+      L.lines += 1;
     }
-    recording(Object.assign(await api("GET", `/api/visits/${v.id}`), { last: v.last }), box);
+    if (LAST_RX.test(text || "") && v.last) { toast("Reading the last prescription"); speak(v.last.items.map((i) => i.voice_line).join(" ")); }
+    if (text && REFER_RX.test(text)) {
+      try { const r = await api("POST", "/api/referrals", { visit_id: v.id, text }); toast(`Referral to ${r.to_place} saved. The compounder asks the patient for consent.`); } catch { /* not a referral */ }
+    }
+    paint();
   };
-  $("#r-mic").onclick = () => {
-    if (S.rec) { S.rec(); S.rec = null; } else S.rec = startListening((text, unclear, vp) => add(text, unclear, vp));
-    recording(v, box);
-  };
-  $$(".msg[data-flip]", box).forEach((el) => (el.onclick = async () => {
-    const to = el.dataset.flip === "Doctor" ? "Patient" : "Doctor";
-    await api("PATCH", `/api/visits/${v.id}/lines/${el.dataset.line}`, { speaker: to });
-    recording(Object.assign(await api("GET", `/api/visits/${v.id}`), { last: v.last }), box);
-  }));
-  $("#r-add").onclick = () => { const t = $("#r-type").value.trim(); $("#r-type").value = ""; add(t); };
-  $("#r-type").onkeydown = (e) => e.key === "Enter" && $("#r-add").click();
-  $$(".msg.unclear", box).forEach((el) => (el.onclick = async () => {
-    const fix = window.prompt("Say or type that part again:");
-    if (fix === null) return;
-    await api("PATCH", `/api/visits/${v.id}/lines/${el.dataset.line}`, fix.trim() ? { text: fix } : { delete: true });
-    consultPage();
-  }));
-  $("#r-demo").onclick = async () => {
-    // Sent without labels, so the demo shows automatic speaker detection.
-    for (const [, text] of await api("GET", "/api/demo-script")) await api("POST", `/api/visits/${v.id}/lines`, { speaker: "auto", text });
-    consultPage();
-  };
-  $("#r-end").onclick = async () => {
+
+  const stop = () => {
     if (S.rec) { S.rec(); S.rec = null; }
+    if (meter) { meter(); meter = null; }
+    clearInterval(timer);
+    bars.forEach((b) => (b.style.height = "4px"));
+    $(".core", card).style.transform = "";
+    paint();
+  };
+
+  $("#r-orb").onclick = () => {
+    if (S.rec) return stop();
+    L.started = L.started || Date.now();
+    L.quietSince = Date.now();
+    const listen = startListening((text, unclear, vp, t0, t1) => heard(text, unclear, vp, t0, t1), {
+      offset: L.samples,
+      onPcm: (buf) => { L.pcm.push(buf); L.samples += buf.length; },
+    });
+    meter = micMeter((level, freqs) => {
+      $(".core", card).style.transform = `scale(${1 + Math.min(level * 7, 0.45)})`;
+      bars.forEach((b, i) => (b.style.height = `${4 + (freqs[i * 2] || 0) / 6}px`));
+      if (level > 0.02) L.quietSince = Date.now();
+    });
+    S.rec = () => { listen(); if (meter) { meter(); meter = null; } clearInterval(timer); };
+    timer = setInterval(paint, 1000);
+    paint();
+  };
+
+  $("#r-lang").onchange = (e) => { setSpeechLang(e.target.value); toast(`Language: ${LANGS[e.target.value]}`); };
+  $("#r-file").onchange = (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (file) upload(file);
+  };
+  const upload = async (file) => {
+    if (file.size > 24 * 1024 * 1024) return toast("File is too big. Keep it under 24 MB.");
+    toast("Transcribing the recording...", 60000);
+    try {
+      const fd = new FormData();
+      fd.append("audio", file, file.name);
+      fd.append("lang", speechLang());
+      const r = await api("POST", "/api/speech/whole", fd);
+      for (const s of r.segments) await heard(s.text, s.unclear);
+      toast(r.segments.length ? `Recording added: ${r.segments.length} sentences. Tap Done conversation.` : "Could not hear anything clear in that file.");
+    } catch (err) {
+      toast(err.status === 503 ? "Speech-to-text key not set. Use the mic in Chrome instead." : err.message);
+    }
+  };
+
+  api("GET", "/api/samples").then((list) => {
+    const sm = list.find((x) => x.patient.toLowerCase() === (v.patient?.name || "").toLowerCase());
+    if (!sm || !$("#r-sample")) return;
+    $("#r-sample").innerHTML = `<div class="sample">
+      <div><b>Real recording: ${esc(sm.patient)} with ${esc(sm.doctor)}</b><div class="muted">${esc(sm.title)}</div></div>
+      <audio controls preload="none" src="${esc(sm.url)}"></audio>
+      <div class="row"><a class="btn sm ghost" href="${esc(sm.url)}" download>${icon("download")} Download</a>
+        <button class="btn sm" id="r-use">${icon("send")} Use this recording</button></div></div>`;
+    $("#r-use").onclick = async () => {
+      setSpeechLang(sm.lang);
+      const sel = $("#r-lang");
+      if (sel) { sel.value = sm.lang; sel.dispatchEvent(new Event("change")); }
+      const blob = await (await fetch(sm.url)).blob();
+      upload(new File([blob], sm.file, { type: blob.type || "audio/mpeg" }));
+    };
+  }).catch(() => { /* no samples: nothing to show */ });
+
+  $("#r-end").onclick = async () => {
+    stop();
     const b = $("#r-end");
     b.disabled = true;
-    b.textContent = "Drafting the parchi...";
+    if (L.pcm.length && KEYS.speech_to_text) {
+      b.textContent = "Listening to the full recording again...";
+      const n = L.pcm.reduce((a, c) => a + c.length, 0);
+      if (n * 2 < 24 * 1024 * 1024) {
+        const all = new Float32Array(n);
+        let o = 0;
+        for (const c of L.pcm) { all.set(c, o); o += c.length; }
+        const fd = new FormData();
+        fd.append("audio", wavBlob(all, 16000), "visit.wav");
+        fd.append("lang", speechLang());
+        try { await api("POST", `/api/speech/final/${v.id}`, fd); } catch { /* keep the live clips */ }
+      }
+      L.pcm = [];
+    }
+    b.textContent = "Writing the parchi...";
     try {
       const d = await api("POST", `/api/visits/${v.id}/end`);
-      toast(d.provider === "groq" ? "Drafted by Groq, checked against your shelf" : "Drafted by the rule parser (no AI key), checked against your shelf");
+      toast(d.provider === "groq" ? "Draft ready. Checked against your shelf." : "Draft ready (rule parser, no AI key). Checked against your shelf.");
     } catch (e) { toast(e.message); }
+    S.listen = null;
     consultPage();
   };
-  const t = $("#r-lines");
-  t.scrollTop = t.scrollHeight;
+  paint();
 }
 
 // Voice correction: show what will change, apply only on the doctor's yes
@@ -486,7 +628,7 @@ function wireCorrection(v, box) {
     b.classList.add("on");
     const said = await listenOnce();
     b.classList.remove("on");
-    said ? check(said) : toast("Saaf nahi suna, dobara boliye");
+    said ? check(said) : toast("Didn't catch that. Say it again.");
   };
 }
 
@@ -495,15 +637,15 @@ async function draft(v, box) {
   const blocked = v.items.some((i) => i.status !== "green");
   const tally = ["green", "yellow", "red"].map((s) => [s, v.items.filter((i) => i.status === s).length]).filter(([, n]) => n);
   box.innerHTML = `<div class="card">
-    <div class="card-h"><h2>Draft prescription</h2>${v.voices ? `<span class="badge blue">${v.voices} voice${v.voices > 1 ? "s" : ""} heard</span>` : ""}${tally.map(([s, n]) => `<span class="badge ${s}">${n} ${s}</span>`).join("")}</div>
+    <div class="card-h"><h2>Draft prescription</h2><button class="btn sm ghost" id="d-more" style="margin-left:auto">${icon("mic")} Record more</button>${v.voices ? `<span class="badge blue">${v.voices} voice${v.voices > 1 ? "s" : ""} heard</span>` : ""}${tally.map(([s, n]) => `<span class="badge ${s}">${n} ${s}</span>`).join("")}</div>
     <div class="grid g-2" style="gap:10px;margin-bottom:14px">
       <div><div class="muted">Complaints</div><b>${esc(v.complaints || "–")}</b></div>
       <div><div class="muted">Findings</div><b>${esc(v.findings || "–")}</b>${v.diagnosis ? `<div class="muted">Diagnosis: ${esc(v.diagnosis)}</div>` : ""}</div></div>
     ${v.patient_mentioned.length ? `<div style="margin-bottom:12px"><span class="muted">Patient mentioned (not prescribed):</span> ${v.patient_mentioned.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>` : ""}
     ${v.items.map(rxRow).join("") || empty("pill", "No medicines heard.")}
     <div class="fix">
-      <div class="row" style="flex-wrap:nowrap"><button class="mic" id="d-mic" title="Bolkar theek karein">${icon("mic")}</button>
-        <input id="d-fix" placeholder='Bolkar ya likhkar theek karein: "Dolo nahi, Crocin", "Azithral teen din", "Cetzine hata do"'>
+      <div class="row" style="flex-wrap:nowrap"><button class="mic" id="d-mic" title="Speak a correction">${icon("mic")}</button>
+        <input id="d-fix" placeholder='Fix the draft by voice or text, e.g. "Dolo nahi, Crocin", "Azithral teen din", "Cetzine hata do"'>
         <button class="btn ghost" id="d-check">Check</button></div>
       <div id="d-plan"></div>
     </div>
@@ -516,19 +658,97 @@ async function draft(v, box) {
   $$("[data-opt]", box).forEach((b) => (b.onclick = () => patch(b.dataset.item, { medicine_id: Number(b.dataset.opt) })));
   $$("[data-field]", box).forEach((el) => (el.onchange = () => patch(el.dataset.item, { [el.dataset.field]: el.dataset.field === "days" ? (el.value ? Number(el.value) : null) : el.value || null })));
   $$("[data-del]", box).forEach((b) => (b.onclick = async () => draft(await api("DELETE", `/api/visits/${v.id}/items/${b.dataset.del}`), box)));
+  $$("[data-rename]", box).forEach((b) => (b.onclick = () => renameRow(b, v, box, patch)));
   $("#d-add").onchange = async (e) => { if (e.target.value) draft(await api("POST", `/api/visits/${v.id}/items`, { medicine_id: Number(e.target.value) }), box); };
+  $("#d-more").onclick = async () => {
+    try { await api("POST", `/api/visits/${v.id}/start`); S.listen = null; consultPage(); } catch (e) { toast(e.message); }
+  };
   wireCorrection(v, box);
   $("#d-ok").onclick = async () => {
     try { await api("POST", `/api/visits/${v.id}/approve`); toast("Approved and sent to the pharmacist"); S.visitId = null; go("consult"); } catch (e) { toast(e.message); }
   };
 }
 
+/* Spelling-tolerant shelf search: "asprin" still finds Aspirin 325. Letter-pair overlap (Dice). */
+function similarity(a, b) {
+  a = a.toLowerCase().replace(/[^a-z0-9]/g, "");
+  b = b.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!a || !b) return 0;
+  if (b.startsWith(a)) return 1;
+  if (b.includes(a)) return 0.92;
+  const pairs = (t) => { const out = []; for (let k = 0; k < t.length - 1; k++) out.push(t.slice(k, k + 2)); return out; };
+  const pa = pairs(a), pb = pairs(b);
+  if (!pa.length || !pb.length) return 0;
+  let hit = 0;
+  const left = [...pb];
+  for (const p of pa) { const at = left.indexOf(p); if (at >= 0) { hit++; left.splice(at, 1); } }
+  return (2 * hit) / (pa.length + pb.length);
+}
+
+function shelfSuggest(q) {
+  if (!q.trim()) return [...S.shelf].sort((x, y) => x.brand.localeCompare(y.brand)).slice(0, 8);
+  return S.shelf
+    .map((m) => ({ m, score: Math.max(...[m.brand, m.salt || "", ...(m.aliases || [])].map((n) => similarity(q, n))) }))
+    .filter((x) => x.score >= 0.35)
+    .sort((x, y) => y.score - x.score)
+    .slice(0, 6)
+    .map((x) => x.m);
+}
+
+function renameRow(btn, v, box, patch) {
+  const itemId = btn.dataset.rename;
+  const wrap = document.createElement("div");
+  wrap.className = "combo";
+  wrap.innerHTML = `<input class="combo-in" value="${esc(btn.dataset.heard)}" placeholder="Type a medicine name" autocomplete="off">
+    <div class="combo-menu" role="listbox"></div>`;
+  btn.replaceWith(wrap);
+  const input = $("input", wrap);
+  const menu = $(".combo-menu", wrap);
+  let options = [];
+  let at = 0;
+
+  const choose = async (opt) => {
+    if (!opt) return;
+    if (opt.id) return patch(itemId, { medicine_id: opt.id });
+    try {
+      const form = /syrup|syp/i.test(opt.name) ? "syrup" : /cap/i.test(opt.name) ? "capsule" : "tablet";
+      const m = await api("POST", "/api/shelf/medicines", { brand: opt.name, form });
+      S.shelf = await api("GET", "/api/shelf");
+      toast(`${m.brand} added to the shelf with 0 stock. The pharmacist will see it as "to order".`);
+      patch(itemId, { medicine_id: m.id });
+    } catch (e) { toast(e.message); }
+  };
+  const render = () => {
+    const q = input.value.trim();
+    const found = shelfSuggest(q);
+    const exact = found.some((m) => m.brand.toLowerCase() === q.toLowerCase());
+    options = found.map((m) => ({ id: m.id, name: m.brand, note: `${m.stock} in stock` }));
+    if (q.length >= 2 && !exact) options.push({ id: null, name: q, note: "not on the shelf: add it with 0 stock, to be ordered" });
+    at = Math.min(at, Math.max(options.length - 1, 0));
+    menu.innerHTML = options.map((o, k) => `<button type="button" class="combo-opt ${k === at ? "on" : ""} ${o.id ? "" : "add"}" data-k="${k}">
+      <b>${o.id ? "" : "+ Add "}${esc(o.name)}</b><span>${esc(o.note)}</span></button>`).join("")
+      || '<div class="combo-empty">Type a name</div>';
+    $$(".combo-opt", menu).forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); choose(options[Number(b.dataset.k)]); }));
+  };
+  input.oninput = () => { at = 0; render(); };
+  input.onkeydown = (e) => {
+    if (e.key === "ArrowDown") { at = Math.min(at + 1, options.length - 1); render(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { at = Math.max(at - 1, 0); render(); e.preventDefault(); }
+    else if (e.key === "Enter") { e.preventDefault(); choose(options[at]); }
+    else if (e.key === "Escape") draft(v, box);
+  };
+  input.onblur = () => setTimeout(() => { if (document.body.contains(wrap)) draft(v, box); }, 150);
+  input.focus();
+  input.select();
+  render();
+}
+
 function rxRow(i) {
   const name = i.brand || i.heard || "?";
   const sel = (field, opts, val) => `<select data-item="${i.id}" data-field="${field}" class="${val ? "" : "missing"}"><option value="">${field}?</option>${opts.map((o) => `<option ${o === val ? "selected" : ""}>${o}</option>`).join("")}</select>`;
   return `<div class="rx ${i.status}">
-    <div class="row" style="flex-wrap:nowrap">${medPhoto(i)}<div style="min-width:0"><div class="name">${esc(name)}</div>
-      ${i.heard && i.heard.toLowerCase() !== name.toLowerCase() ? `<div class="heard">Heard: "${esc(i.heard)}"</div>` : ""}
+    <div class="row" style="flex-wrap:nowrap">${medPhoto(i)}<div style="min-width:0"><button type="button" class="name name-edit" data-rename="${i.id}" data-heard="${esc(i.brand || i.heard || "")}" title="Change medicine">${esc(name)}<span class="pen">${icon("edit")}</span></button>
+      ${i.evidence ? `<div class="heard">Heard: "${esc(i.evidence)}"</div>` : i.heard && i.heard.toLowerCase() !== name.toLowerCase() ? `<div class="heard">Heard: "${esc(i.heard)}"</div>` : ""}
       ${i.flag_reason ? `<div class="flag">${esc(i.flag_reason)}</div>` : ""}</div>
       <span class="spacer"></span><span class="badge ${i.status}">${i.status}</span><button class="icon-btn" data-del="${i.id}" title="Remove">${icon("x")}</button></div>
     ${i.status === "yellow" && !i.medicine_id && i.options.length ? `<div class="row" style="margin-top:10px"><span class="muted">Which one?</span>${i.options.map((o) => `<button class="opt" data-item="${i.id}" data-opt="${o.medicine_id}">${esc(o.brand)}</button>`).join("")}</div>` : ""}
@@ -633,16 +853,265 @@ async function ledgerPage() {
       <td class="num" style="font-weight:700;color:${r.delta < 0 ? "var(--red-strong)" : "var(--green)"}">${r.delta > 0 ? "+" : ""}${r.delta}</td></tr>`).join("")}</table></div>`;
 }
 
+// ---------- schedule (doctor and compounder) ----------
+/* Google-Calendar-style week view in the clinic's colours. */
+const HOUR_FROM = 7;
+const HOUR_TO = 22; // last row is 9 PM
+let ROW = 48; // px per hour; recalculated to fit the window, like Google Calendar
+const KIND = { new: ["New", "k-new"], follow_up: ["Follow-up", "k-follow"], review: ["Review", "k-review"] };
+const day0 = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const sunday = (d) => addDays(day0(d), -day0(d).getDay());
+const sameDay = (a, b) => day0(a).getTime() === day0(b).getTime();
+const hm = (d) => d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/* "9:30am", "10am", like Google */
+const gtime = (d) => {
+  const h = d.getHours() % 12 || 12;
+  const m = d.getMinutes();
+  return `${h}${m ? ":" + String(m).padStart(2, "0") : ""}${d.getHours() < 12 ? "am" : "pm"}`;
+};
+const hourLabel = (h) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
+
+async function schedulePage() {
+  const C = S.cal || (S.cal = { day: day0(new Date()), view: matchMedia("(max-width: 700px)").matches ? "day" : "week", month: day0(new Date()) });
+  const first = C.view === "week" ? sunday(C.day) : day0(C.day);
+  const days = Array.from({ length: C.view === "week" ? 7 : 1 }, (_, i) => addDays(first, i));
+  const [items, dayList] = await Promise.all([
+    api("GET", `/api/schedule?start=${encodeURIComponent(first.toISOString())}&end=${encodeURIComponent(addDays(first, days.length).toISOString())}`),
+    api("GET", `/api/schedule?start=${encodeURIComponent(day0(C.day).toISOString())}&end=${encodeURIComponent(addDays(day0(C.day), 1).toISOString())}`),
+  ]);
+  const canBook = S.role === "compounder";
+  const now = new Date();
+  const title = days.length > 1 && days[0].getMonth() !== days[6].getMonth()
+    ? `${days[0].toLocaleDateString("en-IN", { month: "short" })} – ${days[6].toLocaleDateString("en-IN", { month: "short", year: "numeric" })}`
+    : C.day.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  const cols = `56px repeat(${days.length}, minmax(0, 1fr))`;
+  // Hour height fills the window: the whole clinic day fits on a big screen, phones scroll.
+  ROW = innerWidth <= 700 ? 56 : Math.max(36, Math.min(96, Math.floor((innerHeight - 270) / (HOUR_TO - HOUR_FROM))));
+  view().innerHTML = `<div class="sched">
+    <div class="card gcal">
+      <div class="gcal-bar">
+        <button class="btn sm ghost" id="s-today">Today</button>
+        <button class="icon-btn" id="s-prev" aria-label="Previous">‹</button><button class="icon-btn" id="s-next" aria-label="Next">›</button>
+        <h2>${title}</h2>
+        <span class="spacer"></span>
+        <span class="legend">${Object.values(KIND).map(([l, c]) => `<span class="lg ${c}">${l}</span>`).join("")}</span>
+        <div class="seg"><button data-v="day" class="${C.view === "day" ? "on" : ""}">Day</button><button data-v="week" class="${C.view === "week" ? "on" : ""}">Week</button></div>
+        ${canBook ? `<button class="btn sm" id="s-new">+ New</button>` : ""}
+      </div>
+      <div class="gcal-head" style="grid-template-columns:${cols}">
+        <div class="gcal-tz">GMT+5:30</div>
+        ${days.map((d) => `<div class="gcal-dh ${sameDay(d, now) ? "today" : ""}">
+          <span>${d.toLocaleDateString("en-IN", { weekday: "short" }).toUpperCase()}</span><b>${d.getDate()}</b></div>`).join("")}
+      </div>
+      <div class="gcal-scroll" id="s-scroll">
+        <div class="gcal-grid" style="grid-template-columns:${cols};height:${(HOUR_TO - HOUR_FROM) * ROW}px;--row:${ROW}px">
+          <div class="gcal-hours">${Array.from({ length: HOUR_TO - HOUR_FROM }, (_, i) => `<div style="height:${ROW}px"><span>${i ? hourLabel(HOUR_FROM + i) : ""}</span></div>`).join("")}</div>
+          ${days.map((d, di) => `<div class="gcal-col ${sameDay(d, now) ? "today" : ""}" data-day="${di}">
+            ${layoutDay(items.filter((b) => sameDay(new Date(b.starts_at), d))).map(([b, lane, lanes]) => eventCard(b, lane, lanes)).join("")}
+            ${sameDay(d, now) && now.getHours() >= HOUR_FROM && now.getHours() < HOUR_TO ? `<div class="gcal-now" style="top:${((now.getHours() - HOUR_FROM) + now.getMinutes() / 60) * ROW}px"></div>` : ""}
+          </div>`).join("")}
+        </div>
+      </div>
+    </div>
+    <div class="sched-side">
+      <div class="card">${miniMonth(C)}</div>
+      <div class="card"><div class="card-h"><h2>${sameDay(C.day, now) ? "Today" : C.day.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}</h2>
+        <span class="badge">${dayList.filter((b) => b.status !== "cancelled").length}</span></div>
+        ${dayList.length ? dayList.map((b) => `<div class="item click" data-book="${b.id}">${avatar(b.name || b.phone, "sm")}
+          <div class="t"><b>${esc(b.name || b.phone)}</b><span class="muted">${esc(b.reason || KIND[b.kind][0])}</span></div><span class="spacer"></span>
+          <div style="text-align:right"><b style="font-size:13px">${gtime(new Date(b.starts_at))}</b><div>${statusBadge(b.status)}</div></div></div>`).join("") : empty("calendar", "No appointments.")}
+        ${canBook ? `<button class="btn" id="s-new2" style="width:100%;margin-top:12px">${icon("userPlus")} New appointment</button>` : ""}</div>
+    </div></div>`;
+
+  const shift = (n) => { C.day = addDays(C.day, n * (C.view === "week" ? 7 : 1)); C.month = C.day; schedulePage(); };
+  $("#s-prev").onclick = () => shift(-1);
+  $("#s-next").onclick = () => shift(1);
+  $("#s-today").onclick = () => { C.day = day0(new Date()); C.month = C.day; schedulePage(); };
+  $$(".gcal-bar [data-v]").forEach((b) => (b.onclick = () => { C.view = b.dataset.v; schedulePage(); }));
+  $$("[data-mday]").forEach((b) => (b.onclick = () => { C.day = new Date(Number(b.dataset.mday)); schedulePage(); }));
+  $$("[data-mmon]").forEach((b) => (b.onclick = () => { C.month = new Date(C.month.getFullYear(), C.month.getMonth() + Number(b.dataset.mmon), 1); schedulePage(); }));
+  $$(".gcal-dh").forEach((el, i) => (el.onclick = () => { C.day = days[i]; C.view = "day"; schedulePage(); }));
+  const all = [...items, ...dayList];
+  $$("[data-book]").forEach((el) => (el.onclick = (e) => { e.stopPropagation(); bookingModal(all.find((b) => b.id === Number(el.dataset.book))); }));
+  if (canBook) {
+    [$("#s-new"), $("#s-new2")].forEach((b) => b && (b.onclick = () => newBookingModal(new Date(Math.max(Date.now(), day0(C.day).getTime() + 10 * 3600e3)))));
+    $$(".gcal-col").forEach((col) => (col.onclick = (e) => {
+      if (e.target !== col) return;
+      const mins = Math.floor(((e.offsetY / ROW) * 60) / 15) * 15;
+      const when = addDays(first, Number(col.dataset.day));
+      when.setHours(HOUR_FROM, mins, 0, 0);
+      newBookingModal(when);
+    }));
+  }
+  // Open scrolled to the first upcoming appointment (or 8 AM), like Google opens near "now".
+  const starts = items.filter((b) => b.status !== "cancelled").map((b) => new Date(b.starts_at));
+  const firstAt = starts.filter((d) => d >= now).sort((a, b) => a - b)[0] || starts.sort((a, b) => a - b)[0];
+  const hour = firstAt ? firstAt.getHours() + firstAt.getMinutes() / 60 : 8;
+  $("#s-scroll").scrollTop = Math.max(0, (hour - HOUR_FROM - 1) * ROW);
+}
+
+function miniMonth(C) {
+  const m = new Date(C.month.getFullYear(), C.month.getMonth(), 1);
+  const start = sunday(m);
+  const weekStart = sunday(C.day);
+  const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i));
+  return `<div class="mm-h"><b>${m.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</b><span class="spacer"></span>
+    <button class="icon-btn" data-mmon="-1">‹</button><button class="icon-btn" data-mmon="1">›</button></div>
+    <div class="mm">${["S", "M", "T", "W", "T", "F", "S"].map((d) => `<span class="mm-d">${d}</span>`).join("")}
+    ${cells.map((d) => {
+      const inWeek = C.view === "week" && d >= weekStart && d < addDays(weekStart, 7);
+      return `<button class="mm-c ${d.getMonth() !== m.getMonth() ? "out" : ""} ${inWeek ? "wk" : ""} ${sameDay(d, C.day) ? "sel" : ""} ${sameDay(d, new Date()) ? "mm-today" : ""}" data-mday="${d.getTime()}">${d.getDate()}</button>`;
+    }).join("")}</div>`;
+}
+
+const statusBadge = (s) => ({ booked: '<span class="badge blue">Booked</span>', arrived: '<span class="badge yellow">Arrived</span>',
+  done: '<span class="badge green">Done</span>', no_show: '<span class="badge red">No-show</span>', cancelled: '<span class="badge">Cancelled</span>' })[s] || "";
+
+/* Overlapping events sit side by side, like Google Calendar. Returns [booking, lane, lanes]. */
+function layoutDay(list) {
+  const minVisual = (18 / ROW) * 60; // a short card is drawn at least this many minutes tall
+  const ev = list
+    .map((b) => { const s = new Date(b.starts_at).getTime(); return { b, s, e: s + Math.max(b.minutes, minVisual) * 60000 }; })
+    .sort((x, y) => x.s - y.s);
+  const out = [];
+  let group = [];
+  let groupEnd = 0;
+  const flush = () => {
+    const laneEnds = [];
+    const placed = group.map((g) => {
+      let lane = laneEnds.findIndex((end) => end <= g.s);
+      if (lane < 0) { lane = laneEnds.length; laneEnds.push(0); }
+      laneEnds[lane] = g.e;
+      return [g.b, lane];
+    });
+    placed.forEach(([b, lane]) => out.push([b, lane, laneEnds.length]));
+    group = [];
+  };
+  for (const g of ev) {
+    if (group.length && g.s >= groupEnd) flush();
+    group.push(g);
+    groupEnd = Math.max(groupEnd, g.e);
+  }
+  if (group.length) flush();
+  return out;
+}
+
+function eventCard(b, lane = 0, lanes = 1) {
+  const s = new Date(b.starts_at);
+  const e = new Date(s.getTime() + b.minutes * 60000);
+  const top = ((s.getHours() - HOUR_FROM) + s.getMinutes() / 60) * ROW;
+  const h = Math.max((b.minutes / 60) * ROW, 18);
+  const name = esc(b.name || b.phone);
+  const tip = esc(`${b.name || b.phone} · ${gtime(s)} – ${gtime(e)}${b.reason ? " · " + b.reason : ""}`);
+  // Google style: short events on one line ("Shanti Devi, 9:30am"), longer ones on two.
+  const body = h < 38
+    ? `<div class="gev-1"><b>${name}</b>, ${gtime(s)}</div>`
+    : `<b>${name}</b><span>${gtime(s)} – ${gtime(e)}</span>${h > 60 && b.reason ? `<span>${esc(b.reason)}</span>` : ""}`;
+  return `<div class="gev ${KIND[b.kind]?.[1] || "k-new"} st-${b.status}" data-book="${b.id}" style="top:${top + 1}px;height:${h - 2}px;left:calc(${(lane / lanes) * 100}% + 2px);width:calc(${100 / lanes}% - 6px);right:auto" title="${tip}">${body}</div>`;
+}
+
+function modal(html) {
+  const o = document.createElement("div");
+  o.className = "overlay";
+  o.innerHTML = `<div class="modal card">${html}</div>`;
+  o.onclick = (e) => { if (e.target === o) o.remove(); };
+  document.body.append(o);
+  return o;
+}
+
+function bookingModal(b) {
+  if (!b) return;
+  const s = new Date(b.starts_at);
+  const e = new Date(s.getTime() + b.minutes * 60000);
+  const comp = S.role === "compounder";
+  const o = modal(`<div class="card-h">${avatar(b.name || b.phone)}<div><h2>${esc(b.name || b.phone)}</h2>
+      <span class="muted">${esc([b.age, b.sex].filter(Boolean).join(" · "))} · ${esc(b.phone)}</span></div><span style="margin-left:auto">${statusBadge(b.status)}</span></div>
+    <div class="item">${icon("clock")}<div class="t"><b>${s.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}</b>
+      <span class="muted">${gtime(s)} – ${gtime(e)} · ${b.minutes} min</span></div></div>
+    <div class="item">${icon("clipboard")}<div class="t"><b>${esc(b.reason || "No reason given")}</b><span class="muted">${KIND[b.kind]?.[0] || ""}</span></div></div>
+    <div class="row" style="margin-top:16px;justify-content:flex-end">
+      ${comp && b.status === "booked" ? `<button class="btn sm ghost" data-st="no_show">No-show</button><button class="btn sm ghost" data-st="cancelled">Cancel</button><button class="btn sm" data-st="arrived">${icon("check")} Arrived</button>` : ""}
+      ${!comp ? `<button class="btn sm ghost" id="m-rec">Open record</button>` : ""}
+      ${!comp && b.visit_id && ["arrived"].includes(b.status) ? `<button class="btn sm" id="m-consult">${icon("steth")} Open consultation</button>` : ""}
+      <button class="btn sm ghost" id="m-close">Close</button></div>`);
+  $("#m-close", o).onclick = () => o.remove();
+  $$("[data-st]", o).forEach((btn) => (btn.onclick = async () => {
+    try {
+      await api("POST", `/api/schedule/${b.id}/status`, { status: btn.dataset.st });
+      toast(btn.dataset.st === "arrived" ? "Marked arrived and sent to the doctor's queue" : "Updated");
+      o.remove();
+      schedulePage();
+    } catch (err) { toast(err.message); }
+  }));
+  if ($("#m-rec", o)) $("#m-rec", o).onclick = () => { o.remove(); go("patient", { patientId: b.patient_id }); };
+  if ($("#m-consult", o)) $("#m-consult", o).onclick = () => { o.remove(); go("consult", { visitId: b.visit_id }); };
+}
+
+async function newBookingModal(when) {
+  const people = await api("GET", "/api/patients");
+  const t = new Date(when);
+  t.setMinutes(Math.round(t.getMinutes() / 15) * 15, 0, 0);
+  const o = modal(`<div class="card-h"><h2>New appointment</h2></div>
+    <label>Patient</label><select id="b-p">${people.map((p) => `<option value="${p.id}">${esc(p.name || "Unnamed")} · ${esc(p.phone)}</option>`).join("")}</select>
+    <p class="muted" style="margin:6px 0 0">New patient? Register them first under Register patient.</p>
+    <div class="grid" style="grid-template-columns:1fr 1fr;gap:12px">
+      <div><label>Date</label><input type="date" id="b-d" value="${ymd(t)}"></div>
+      <div><label>Time</label><input type="time" id="b-t" step="900" value="${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}"></div>
+      <div><label>Duration</label><select id="b-m">${[10, 15, 20, 30, 45, 60].map((m) => `<option value="${m}" ${m === 15 ? "selected" : ""}>${m} min</option>`).join("")}</select></div>
+      <div><label>Type</label><select id="b-k">${Object.entries(KIND).map(([k, [l]]) => `<option value="${k}">${l}</option>`).join("")}</select></div>
+    </div>
+    <label>Reason</label><input id="b-r" placeholder="e.g. BP review, fever follow-up">
+    <div class="auth-error" id="b-err" hidden></div>
+    <div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn ghost" id="b-cancel">Cancel</button><button class="btn" id="b-save">Book</button></div>`);
+  $("#b-cancel", o).onclick = () => o.remove();
+  $("#b-save", o).onclick = async () => {
+    const start = new Date(`${$("#b-d", o).value}T${$("#b-t", o).value}`);
+    try {
+      await api("POST", "/api/schedule", {
+        patient_id: Number($("#b-p", o).value), starts_at: start.toISOString(), minutes: Number($("#b-m", o).value),
+        kind: $("#b-k", o).value, reason: $("#b-r", o).value || null,
+      });
+      o.remove();
+      toast("Appointment booked");
+      S.cal.day = day0(start);
+      schedulePage();
+    } catch (err) { const e = $("#b-err", o); e.textContent = err.message; e.hidden = false; }
+  };
+}
+
 // ---------- start ----------
+let resizeTimer;
+addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (S.page === "schedule" && !document.querySelector(".overlay")) schedulePage(); }, 200);
+});
+
+addEventListener("hashchange", () => {
+  const [, page] = location.hash.slice(1).split("/");
+  if (S.role && page && page !== S.page && ROLES[S.role].nav.concat([["patient"]]).some(([id]) => id === page)) {
+    if (S.rec) { S.rec(); S.rec = null; }
+    S.page = page;
+    draw();
+  }
+});
+
 (async function init() {
   addEventListener("online", () => { flushQueue(draw); draw(); });
   addEventListener("offline", () => shell());
   try { S.health = await loadHealth(); } catch { return showConnectionError(view()); }
   $("#clinic-name").textContent = S.health.clinic?.name || "";
-  const [role, page] = location.hash.slice(1).split("/");
-  let saved = null;
-  try { saved = localStorage.getItem("parchi-role"); } catch { /* private mode */ }
-  S.role = ROLES[role] ? role : ROLES[saved] ? saved : null;
-  S.page = page || "dashboard";
-  if (!S.role) { S.role = "doctor"; shell(); pickRole(); } else draw();
+  try {
+    S.me = await api("GET", "/api/auth/me");
+  } catch {
+    location.replace("/login");
+    return;
+  }
+  // The role is the signed-in person's role, never the one in the address bar.
+  const [, page] = location.hash.slice(1).split("/");
+  S.role = S.me.role;
+  S.page = ROLES[S.role].nav.some(([id]) => id === page) ? page : "dashboard";
+  location.hash = `${S.role}/${S.page}`;
+  draw();
 })();

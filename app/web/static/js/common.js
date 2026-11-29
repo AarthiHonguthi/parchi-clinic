@@ -6,7 +6,7 @@ const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const rupees = (paise) => "₹" + (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const initials = (name) => String(name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
-const AVATAR_COLOURS = ["#0f766e", "#2563eb", "#7c3aed", "#db2777", "#ea580c", "#0891b2", "#65a30d"];
+const AVATAR_COLOURS = ["#216fb3", "#3287b3", "#183847", "#2bb7c8", "#7c3aed", "#db2777", "#ea580c"];
 const avatar = (name, cls = "") => `<span class="avatar ${cls}" style="background:${AVATAR_COLOURS[[...String(name || "")].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLOURS.length]}">${esc(initials(name))}</span>`;
 const when = (ts) => {
   if (!ts) return "";
@@ -17,6 +17,10 @@ const when = (ts) => {
 };
 
 const ICONS = {
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M2 12s3.6-7 10-7c2 0 3.8.7 5.3 1.7M22 12s-3.6 7-10 7c-2 0-3.8-.7-5.3-1.7"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
@@ -41,6 +45,7 @@ const ICONS = {
   shelf: '<path d="M3 3h18v5H3zM5 8v13h14V8M10 13h4"/>',
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
   message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
@@ -73,6 +78,9 @@ async function api(method, path, body) {
   }
   const res = await fetch(path, opts);
   const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+  if (res.status === 401 && location.pathname === "/clinic") {
+    location.replace(`/login?role=${encodeURIComponent((location.hash.slice(1).split("/")[0]) || "")}`);
+  }
   if (!res.ok) {
     const err = new Error(typeof data?.detail === "string" ? data.detail : data?.error || res.statusText);
     err.status = res.status;
@@ -84,7 +92,7 @@ async function api(method, path, body) {
 let KEYS = {};
 
 // A failed request means no internet only when the browser says it is offline; otherwise the server is down.
-const connectionMessage = () => (navigator.onLine ? "Server se connect nahi ho raha. Thodi der mein apne aap dobara koshish hogi." : "Internet nahi hai, baad mein sync hoga");
+const connectionMessage = () => (navigator.onLine ? "Can't reach the server. Retrying shortly." : "Offline. Changes will sync when the internet is back.");
 
 // Shown when the page cannot even load /api/health. Tries again every 5 seconds.
 function showConnectionError(where) {
@@ -100,12 +108,21 @@ async function loadHealth() {
 
 // ---------- voice in ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+/* The visit's spoken language. Telugu and Kannada are translated to English on the server. */
+const LANGS = { hi: "Hindi + English", te: "Telugu + English", kn: "Kannada + English", en: "English" };
+const BROWSER_LANG = { hi: "hi-IN", te: "te-IN", kn: "kn-IN", en: "en-IN" };
+function speechLang() {
+  try { const l = localStorage.getItem("parchi.lang"); return LANGS[l] ? l : "hi"; } catch { return "hi"; }
+}
+function setSpeechLang(l) { try { localStorage.setItem("parchi.lang", l); } catch { /* private window */ } }
 const recorderType = () => ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || "";
 
 async function transcribeBlob(blob, hint = "") {
   const fd = new FormData();
-  fd.append("audio", blob, blob.type === "audio/wav" ? "chunk.wav" : blob.type.includes("mp4") ? "chunk.mp4" : "chunk.webm");
+  fd.append("audio", blob, blob.name || (blob.type === "audio/wav" ? "chunk.wav" : blob.type.includes("mp4") ? "chunk.mp4" : "chunk.webm"));
   fd.append("hint", hint);
+  fd.append("lang", speechLang());
   return api("POST", "/api/speech/transcribe", fd);
 }
 
@@ -124,7 +141,7 @@ function wavBlob(samples, rate) {
 
 /* Continuous listening for a consultation. Groq when the key is set (short self-contained clips,
    so each one is a valid file), else the browser's own recogniser. Returns a stop function. */
-function startListening(onLine) {
+function startListening(onLine, opts = {}) {
   const stops = [];
   let running = true;
   if (KEYS.speech_to_text && navigator.mediaDevices && (window.AudioContext || window.webkitAudioContext)) {
@@ -135,31 +152,54 @@ function startListening(onLine) {
       const ctx = new Ctx({ sampleRate: 16000 });
       const src = ctx.createMediaStreamSource(stream);
       const node = ctx.createScriptProcessor(4096, 1, 1);
+      // Cut clips at natural pauses (4 to 12 s) so Whisper hears whole phrases, not half words.
+      const rate = ctx.sampleRate;
       let chunks = [];
-      node.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-      src.connect(node);
-      node.connect(ctx.destination);
+      let clipLen = 0;
+      let quiet = 0;
+      let loud = false;
+      let base = opts.offset || 0; // samples already recorded earlier in this visit
       const flush = async () => {
         const parts = chunks;
+        const n = clipLen;
+        const start = base;
         chunks = [];
-        const n = parts.reduce((a, c) => a + c.length, 0);
-        if (n < ctx.sampleRate * 0.8) return;
+        clipLen = 0;
+        quiet = 0;
+        base += n;
+        const hadVoice = loud;
+        loud = false;
+        if (n < rate * 0.8 || !hadVoice) return; // silence only: nothing to send
         const pcm = new Float32Array(n);
         let o = 0;
         for (const c of parts) { pcm.set(c, o); o += c.length; }
         try {
-          const t = await transcribeBlob(wavBlob(pcm, ctx.sampleRate));
-          if (t.text || t.unclear) onLine(t.text || "", t.unclear, t.voiceprint || null);
+          const t = await transcribeBlob(wavBlob(pcm, rate));
+          if (t.text || t.unclear) onLine(t.text || "", t.unclear, t.voiceprint || null, start / rate, (start + n) / rate);
         } catch (e) {
-          if (e.status === 503) { KEYS.speech_to_text = false; toast("Speech-to-text unavailable. Use the browser mic or type."); }
+          if (e.status === 503) { KEYS.speech_to_text = false; toast("Speech-to-text unavailable. Use Paste text instead."); }
         }
       };
-      const timer = setInterval(flush, 6000);
+      node.onaudioprocess = (e) => {
+        const buf = new Float32Array(e.inputBuffer.getChannelData(0));
+        chunks.push(buf);
+        clipLen += buf.length;
+        opts.onPcm?.(buf);
+        let sum = 0;
+        for (const s of buf) sum += s * s;
+        const rms = Math.sqrt(sum / buf.length);
+        if (rms > 0.015) { loud = true; quiet = 0; } else quiet += buf.length;
+        const secs = clipLen / rate;
+        if ((secs >= 4 && quiet >= rate * 0.4) || secs >= 12) flush();
+      };
+      src.connect(node);
+      node.connect(ctx.destination);
+      const timer = setInterval(() => {}, 60000);
       stops.push(() => { clearInterval(timer); flush(); node.disconnect(); src.disconnect(); ctx.close(); stream.getTracks().forEach((tr) => tr.stop()); });
     }).catch(() => toast("Microphone permission is needed"));
   } else if (SR) {
     const r = new SR();
-    r.lang = "hi-IN";
+    r.lang = BROWSER_LANG[speechLang()];
     r.continuous = true;
     r.interimResults = false;
     r.onresult = (e) => {
@@ -175,6 +215,35 @@ function startListening(onLine) {
     toast("This browser has no speech recognition. Type the lines instead.");
   }
   return () => { running = false; stops.forEach((f) => f()); };
+}
+
+/* Live mic level and frequency bars for the listening animation. Returns a stop function. */
+function micMeter(onFrame) {
+  let stopped = false;
+  let cleanup = () => {};
+  if (!navigator.mediaDevices) return () => {};
+  navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
+    if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    const an = ctx.createAnalyser();
+    an.fftSize = 128;
+    ctx.createMediaStreamSource(stream).connect(an);
+    const wave = new Uint8Array(an.fftSize);
+    const freqs = new Uint8Array(an.frequencyBinCount);
+    let raf = 0;
+    const tick = () => {
+      an.getByteTimeDomainData(wave);
+      an.getByteFrequencyData(freqs);
+      let sum = 0;
+      for (const v of wave) sum += ((v - 128) / 128) ** 2;
+      onFrame(Math.sqrt(sum / wave.length), freqs);
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    cleanup = () => { cancelAnimationFrame(raf); ctx.close(); stream.getTracks().forEach((t) => t.stop()); };
+  }).catch(() => {});
+  return () => { stopped = true; cleanup(); };
 }
 
 /* One short utterance: a phone number, "ready". */
@@ -194,7 +263,7 @@ function listenOnce(seconds = 4.5) {
       }).catch(() => resolve(""));
     } else if (SR) {
       const r = new SR();
-      r.lang = "hi-IN";
+      r.lang = BROWSER_LANG[speechLang()];
       let done = false;
       r.onresult = (e) => { done = true; resolve(e.results[0][0].transcript); };
       r.onerror = () => !done && resolve("");
@@ -236,3 +305,69 @@ async function flushQueue(after) {
   toast(`Synced ${q.length} offline line(s)`);
   after?.();
 }
+
+// ---------- themed dropdowns ----------
+/* Every <select> becomes a themed dropdown. The real <select> stays in the page (hidden) and
+   receives the value and a "change" event, so existing screens work unchanged. */
+function enhanceSelect(sel) {
+  if (sel.dataset.dd || sel.multiple) return;
+  sel.dataset.dd = "1";
+  const wrap = document.createElement("div");
+  wrap.className = "dd";
+  wrap.style.cssText = sel.style.cssText;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "dd-btn";
+  btn.setAttribute("aria-haspopup", "listbox");
+  const menu = document.createElement("div");
+  menu.className = "dd-menu";
+  menu.setAttribute("role", "listbox");
+  menu.hidden = true;
+  sel.after(wrap);
+  wrap.append(sel, btn, menu);
+  sel.hidden = true;
+  if (sel.id) btn.id = sel.id + "-dd";
+
+  const label = () => {
+    const o = sel.options[sel.selectedIndex];
+    const text = o && o.text.trim() ? o.text : "Select";
+    btn.innerHTML = `<span class="${o && o.value ? "" : "dd-ph"}">${esc(text)}</span><svg class="i dd-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>`;
+    btn.classList.toggle("missing", sel.classList.contains("missing") && !sel.value);
+  };
+  const close = () => { menu.hidden = true; wrap.classList.remove("open"); };
+  const choose = (i) => {
+    sel.selectedIndex = i;
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    label();
+    close();
+    btn.focus();
+  };
+  const open = () => {
+    document.querySelectorAll(".dd.open").forEach((d) => d !== wrap && d.querySelector(".dd-menu") && (d.querySelector(".dd-menu").hidden = true, d.classList.remove("open")));
+    menu.innerHTML = [...sel.options].map((o, i) => `<div class="dd-opt ${i === sel.selectedIndex ? "on" : ""} ${o.value ? "" : "dd-ph"}" role="option" data-i="${i}" tabindex="-1">
+      <span>${esc(o.text.trim() || "Select")}</span>${i === sel.selectedIndex && o.value ? '<svg class="i" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>' : ""}</div>`).join("");
+    menu.hidden = false;
+    wrap.classList.add("open");
+    menu.querySelectorAll(".dd-opt").forEach((el) => (el.onclick = () => choose(Number(el.dataset.i))));
+    (menu.querySelector(".dd-opt.on") || menu.querySelector(".dd-opt"))?.focus();
+  };
+  btn.onclick = () => (menu.hidden ? open() : close());
+  wrap.addEventListener("keydown", (e) => {
+    const opts = [...menu.querySelectorAll(".dd-opt")];
+    const at = opts.indexOf(document.activeElement);
+    if (e.key === "Escape") { close(); btn.focus(); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (menu.hidden) return open();
+      const next = Math.max(0, Math.min(opts.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)));
+      opts[next]?.focus();
+    } else if ((e.key === "Enter" || e.key === " ") && at >= 0) { e.preventDefault(); choose(at); }
+  });
+  document.addEventListener("click", (e) => { if (!wrap.contains(e.target)) close(); });
+  sel.addEventListener("change", label);
+  label();
+}
+
+new MutationObserver(() => document.querySelectorAll("select:not([data-dd])").forEach(enhanceSelect))
+  .observe(document.documentElement, { childList: true, subtree: true });
+document.addEventListener("DOMContentLoaded", () => document.querySelectorAll("select").forEach(enhanceSelect));

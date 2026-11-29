@@ -3,17 +3,21 @@ import contextlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import db, seed
 from app.config import key_status
+from app.modules.auth.interfaces import require, signed_in
+from app.modules.auth.router import router as auth
+from app.modules.documents.router import router as documents
 from app.modules.extraction.router import router as speech
 from app.modules.followups.router import router as followups
 from app.modules.inbox.router import router as inbox
 from app.modules.messaging.router import router as messaging
 from app.modules.referrals.router import router as referrals
+from app.modules.schedule.router import router as schedule
 from app.modules.shelf.router import router as shelf
 from app.modules.stock.router import router as pharmacy
 from app.modules.visits.router import router as visits
@@ -42,10 +46,31 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Parchi Clinic", lifespan=lifespan)
 
-for r in (visits, speech, shelf, pharmacy, messaging, followups, referrals, inbox):
+for r in (
+    auth,
+    visits,
+    speech,
+    shelf,
+    pharmacy,
+    messaging,
+    documents,
+    schedule,
+    followups,
+    referrals,
+    inbox,
+):
     app.include_router(r)
 
 app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
+
+
+@app.middleware("http")
+async def always_fresh(request, call_next):
+    """Pages and scripts are tiny; always revalidate so a rebuild is seen without a hard refresh."""
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 @app.get("/api/health")
@@ -66,9 +91,32 @@ def health():
     }
 
 
-@app.get("/api/demo-script")
+@app.get("/api/demo-script", dependencies=[Depends(require("doctor"))])
 def demo_script():
     return seed.demo_script()
+
+
+# Real recordings shared for the demo. The audio files are git-ignored until everyone on them has
+# agreed to it being public, so a fresh clone lists none of them.
+SAMPLES = [
+    {
+        "file": "real-visit-telugu.mp3",
+        "patient": "Trishna",
+        "doctor": "Dr. Aruna",
+        "lang": "te",
+        "title": "Real visit, Telugu + English, about 2 minutes",
+    }
+]
+
+
+@app.get("/api/samples", dependencies=[Depends(require("doctor"))])
+def samples():
+    folder = WEB / "static" / "samples"
+    return [
+        s | {"url": f"/static/samples/{s['file']}"}
+        for s in SAMPLES
+        if (folder / s["file"]).is_file()
+    ]
 
 
 @app.get("/")
@@ -76,9 +124,16 @@ def landing():
     return FileResponse(WEB / "index.html")
 
 
-@app.get("/clinic")
-def clinic():
-    """The clinic's own dashboard: compounder, doctor, pharmacist."""
+@app.get("/login")
+def login_page():
+    return FileResponse(WEB / "login.html")
+
+
+@app.get("/clinic", response_model=None)
+def clinic(request: Request) -> FileResponse | RedirectResponse:
+    """The clinic's own dashboard: compounder, doctor, pharmacist. Signed-in staff only."""
+    if not signed_in(request):
+        return RedirectResponse("/login", status_code=303)
     return FileResponse(WEB / "clinic.html")
 
 

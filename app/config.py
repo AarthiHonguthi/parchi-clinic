@@ -29,10 +29,29 @@ PROVIDER_KEYS = {
 
 # An empty value (GROQ_LLM_MODEL= copied from .env.example) means "use the default".
 GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "").strip() or "whisper-large-v3-turbo"
+# The whole recording is transcribed again at "Done conversation" on the larger model.
+GROQ_FINAL_STT_MODEL = os.getenv("GROQ_FINAL_STT_MODEL", "").strip() or "whisper-large-v3"
 # Groq no longer serves llama-3.3-70b-versatile (404 model_not_found). On the same four Hinglish
 # visits Qwen got every row right in 2.2 s; gpt-oss-120b took 9.7 s and dropped a whole
 # prescription line (Augmentin, ORS) without any row. See learnings.md.
 GROQ_LLM_MODEL = os.getenv("GROQ_LLM_MODEL", "").strip() or "qwen/qwen3.8-27b"
+
+# Languages the doctor can pick for a visit. Hindi and English are transcribed as spoken. Telugu
+# and Kannada are translated to English by Whisper: on a real Telugu-English visit the Telugu
+# transcript lost the prescription, the English translation kept every medicine and dose.
+SPEECH_LANGS = {
+    "hi": "Hindi + English",
+    "te": "Telugu + English",
+    "kn": "Kannada + English",
+    "en": "English",
+}
+TRANSLATED_LANGS = {"te", "kn"}
+
+
+def speech_lang(value: str | None) -> str:
+    """A known language code, else Hindi (the default pack)."""
+    return value if value in SPEECH_LANGS else "hi"
+
 
 # Filler copied from .env.example or typed by hand. Never a real key, so it counts as "not set".
 # "none" is not filler: WA_TEMPLATE=none means "skip the template".
