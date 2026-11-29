@@ -520,3 +520,10 @@ tr.real td:first-child { box-shadow: inset 3px 0 0 #2ab3c8; }
 .rx .amt .dd-btn > span { overflow: visible; text-overflow: clip; white-space: nowrap; flex: 1 0 auto; }
 .rx .amt .dd-chev { width: 14px; height: 14px; flex: none; }
 .rx .amt input { width: auto; flex: 1 1 0; }
+
+/* The tab / ml list must open below the box, not be clipped inside it. */
+.rx .amt { overflow: visible; position: relative; }
+.rx .amt input { border-radius: 10px 0 0 10px; }
+.rx .amt .dd { position: static; }
+.rx .amt .dd-btn { border-radius: 0 10px 10px 0; }
+.rx .amt .dd-menu { top: calc(100% + 6px); bottom: auto; left: auto; right: 0; min-width: 110px; z-index: 60; }
