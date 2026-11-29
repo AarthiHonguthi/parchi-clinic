@@ -603,7 +603,7 @@ async function ledgerPage() {
 (async function init() {
   addEventListener("online", () => { flushQueue(draw); draw(); });
   addEventListener("offline", () => shell());
-  S.health = await loadHealth();
+  try { S.health = await loadHealth(); } catch { return showConnectionError(view()); }
   $("#clinic-name").textContent = S.health.clinic?.name || "";
   const [role, page] = location.hash.slice(1).split("/");
   let saved = null;

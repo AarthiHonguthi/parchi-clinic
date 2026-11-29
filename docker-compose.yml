@@ -3,9 +3,18 @@ services:
     build: .
     ports:
       - "8000:8000"
-    env_file:
-      - path: .env
-        required: false
+    # Compose fills ${...} from .env when it exists. With no .env every value is empty and the app
+    # uses its fallbacks. Works on any Compose v2, unlike env_file "required: false" (v2.24+).
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      WA_TOKEN: ${WA_TOKEN:-}
+      GROQ_STT_MODEL: ${GROQ_STT_MODEL:-}
+      GROQ_LLM_MODEL: ${GROQ_LLM_MODEL:-}
+      DAILY_STT_LIMIT: ${DAILY_STT_LIMIT:-}
+      DAILY_LLM_LIMIT: ${DAILY_LLM_LIMIT:-}
+      DAILY_TTS_LIMIT: ${DAILY_TTS_LIMIT:-}
+      DATA_DIR: /data
     volumes:
       - parchi-data:/data
 

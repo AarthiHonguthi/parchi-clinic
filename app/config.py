@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -22,8 +23,17 @@ SARVAM_TTS_MODEL = os.getenv("SARVAM_TTS_MODEL", "").strip() or "bulbul:v2"
 SARVAM_SPEAKER = os.getenv("SARVAM_SPEAKER", "").strip() or "anushka"
 
 
+# Filler copied from .env.example or typed by hand. Never a real key, so it counts as "not set".
+_PLACEHOLDER = re.compile(
+    r"^(your[-_].*|.*[-_]here|changeme|change[-_]me|placeholder|todo|none|null|x+|\.\.\.|<.*>)$",
+    re.IGNORECASE,
+)
+
+
 def env(name: str) -> str:
-    return os.getenv(name, "").strip()
+    """The value, or "" when it is missing, blank, quoted-empty or a placeholder."""
+    value = os.getenv(name, "").strip().strip("\"'")
+    return "" if _PLACEHOLDER.match(value) else value
 
 
 def key_status() -> dict[str, bool]:

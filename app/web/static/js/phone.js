@@ -56,7 +56,7 @@ async function send(text) {
 }
 
 (async function init() {
-  await loadHealth();
+  try { await loadHealth(); } catch { return showConnectionError($("#chat")); }
   const people = await api("GET", "/api/messages");
   const fromUrl = Number(new URLSearchParams(location.search).get("patient"));
   patientId = people.some((p) => p.id === fromUrl) ? fromUrl : people[0]?.id;

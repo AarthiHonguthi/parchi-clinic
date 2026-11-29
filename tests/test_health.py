@@ -1,9 +1,52 @@
+from pathlib import Path
+
+import pytest
+
+
 def test_health_with_no_keys(client, monkeypatch):
     for k in ("SARVAM_API_KEY", "ANTHROPIC_API_KEY", "WA_TOKEN"):
         monkeypatch.delenv(k, raising=False)
     body = client.get("/api/health").json()
     assert body["db"] is True
     assert not any(body["keys"].values())
+
+
+def test_placeholder_keys_count_as_not_set(client, monkeypatch):
+    # Copying .env.example to .env must not make the screen say "Voice and AI live".
+    for k in ("GROQ_API_KEY", "SARVAM_API_KEY", "WA_TOKEN"):
+        monkeypatch.setenv(k, f"your-{k.lower().replace('_', '-')}-here")
+    assert not any(client.get("/api/health").json()["keys"].values())
+    assert client.get("/api/messages/tts", params={"text": "namaste"}).status_code == 503
+
+
+@pytest.mark.parametrize("value", ["", "  ", '""', "changeme", "xxx", "<key>", "your_key", "..."])
+def test_env_rejects_filler(monkeypatch, value):
+    from app import config
+
+    monkeypatch.setenv("GROQ_API_KEY", value)
+    assert config.env("GROQ_API_KEY") == ""
+
+
+def test_env_keeps_a_real_looking_key(monkeypatch):
+    from app import config
+
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_abc123DEF456")
+    assert config.env("GROQ_API_KEY") == "gsk_abc123DEF456"
+
+
+def test_example_env_and_compose_list_the_same_settings():
+    # Every setting in .env.example reaches the container; compose never needs a .env file.
+    root = Path(__file__).resolve().parent.parent
+    example = {
+        ln.split("=", 1)[0]
+        for ln in (root / ".env.example").read_text().splitlines()
+        if ln and not ln.startswith("#")
+    }
+    compose = (root / "docker-compose.yml").read_text()
+    assert not any(ln.strip().startswith("env_file:") for ln in compose.splitlines())
+    for name in example - {"DATA_DIR"}:
+        assert f"{name}: ${{{name}:-}}" in compose, name
+    assert "DATA_DIR: /data" in compose
 
 
 def test_index_loads(client):

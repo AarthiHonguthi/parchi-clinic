@@ -51,3 +51,15 @@ this records what is left.
 - [ ] Open questions: follow-up window (7 days assumed), are new medicines at a follow-up free
       (assumed billed), can antibiotics be given partially without the doctor.
 - [ ] "aapki baaki dawai aa gayi" when stock-in covers a pending item.
+
+## 2026-11-29: Hackathon key rule
+
+- [x] `.env.example` lists every setting; keys carry `your-...-here` placeholders.
+- [x] `config.env()` treats empty, quoted-empty and placeholder values as "key not set", so a
+      copied `.env.example` never shows "Voice and AI live".
+- [x] `docker-compose.yml` uses `environment:` with `${VAR:-}` defaults instead of
+      `env_file: required: false` (that needs Compose v2.24+).
+- [x] If `/api/health` fails while the browser is online, the page says the server is
+      unreachable and retries; "Internet nahi hai" only when the browser is offline.
+- [ ] Verify `docker compose up` from a fresh clone with no `.env` (Docker not available on the
+      machine this was built on).
