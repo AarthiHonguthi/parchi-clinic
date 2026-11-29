@@ -343,7 +343,9 @@ async function referralsPage() {
 // ---------- doctor ----------
 async function doctorHome() {
   const [st, q] = await Promise.all([api("GET", "/api/stats"), api("GET", "/api/queue"), markReal()]);
-  const real = q.find((x) => isReal(x.name));
+  // The shared real recording is always on offer: open visit if there is one, else a new one.
+  const sample = (await loadReal())[0];
+  const real = sample ? { name: sample.patient, open: q.find((x) => isReal(x.name)) } : null;
   counts({ consult: q.length });
   const next = q[0];
   const rate = st.drug_name_error_rate;
@@ -358,7 +360,7 @@ async function doctorHome() {
     </div>
     ${real ? `<div class="card real-call"><div class="real-ic">${icon("play")}</div>
       <div><b>Try a real visit: ${esc(real.name)}</b><div class="muted">A real doctor-patient recording in Telugu + English. Open it, tap "Use this recording", and watch the parchi draft itself.</div></div>
-      <span class="spacer"></span><button class="btn" id="h-real">Open ${esc(real.name)}'s visit</button></div>` : ""}
+      <span class="spacer"></span><button class="btn" id="h-real">${real.open ? "Open" : "Start"} ${esc(real.name)}'s visit</button></div>` : ""}
     <div class="grid g-stats">
       ${statCard(st.waiting, "Waiting", "clock", "t-blue")}
       ${statCard(st.in_consultation, "Drafts open", "clipboard", "t-yellow")}
@@ -368,7 +370,12 @@ async function doctorHome() {
     <div class="card"><div class="card-h"><h2>Today's queue</h2><a id="h-open">Open consultation</a></div>${queueList(q, true)}</div>
   </div>`;
   if (next) $("#h-next").onclick = () => go("consult", { visitId: next.id, autoListen: true });
-  if (real) $("#h-real").onclick = () => go("consult", { visitId: real.id });
+  if (real) $("#h-real").onclick = async () => {
+    try {
+      const v = await api("POST", `/api/samples/${encodeURIComponent(real.name)}/visit`);
+      go("consult", { visitId: v.id });
+    } catch (e) { toast(e.message); }
+  };
   $("#h-open").onclick = () => go("consult");
   $$("[data-visit]").forEach((el) => (el.onclick = () => go("consult", { visitId: Number(el.dataset.visit) })));
 }

@@ -3,11 +3,11 @@ import contextlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import db, seed
+from app import config, db, seed
 from app.config import key_status
 from app.modules.auth.interfaces import require, signed_in
 from app.modules.auth.router import router as auth
@@ -20,6 +20,7 @@ from app.modules.referrals.router import router as referrals
 from app.modules.schedule.router import router as schedule
 from app.modules.shelf.router import router as shelf
 from app.modules.stock.router import router as pharmacy
+from app.modules.visits import interfaces as visits_api
 from app.modules.visits.router import router as visits
 from app.providers import voice
 from app.worker import checkins, outbox
@@ -109,14 +110,37 @@ SAMPLES = [
 ]
 
 
-@app.get("/api/samples", dependencies=[Depends(require("doctor"))])
-def samples():
+def _available_samples() -> list[dict]:
     folder = WEB / "static" / "samples"
     return [
         s | {"url": f"/static/samples/{s['file']}"}
         for s in SAMPLES
         if (folder / s["file"]).is_file()
     ]
+
+
+@app.get("/api/samples", dependencies=[Depends(require("doctor"))])
+def samples():
+    return _available_samples()
+
+
+@app.post("/api/samples/{patient}/visit", dependencies=[Depends(require("doctor"))])
+def sample_visit(patient: str):
+    """Open the sample patient's visit: their open one, or a new one if the last was approved.
+    Only for a patient who has a shared recording; everyone else is queued by the front desk."""
+    if not any(x["patient"].lower() == patient.lower() for x in _available_samples()):
+        raise HTTPException(404, "No shared recording for this patient")
+    with db.session() as conn:
+        row = conn.execute(
+            "SELECT id FROM patient WHERE lower(name) = lower(?) AND clinic_id = ?",
+            (patient, config.CLINIC_ID),
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "Patient not found")
+        try:
+            return visits_api.enqueue(conn, row["id"])
+        except visits_api.VisitError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
 
 
 @app.get("/")

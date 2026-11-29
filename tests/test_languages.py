@@ -160,3 +160,9 @@ def test_doctor_sets_ml_on_a_syrup_row(client):
         client.patch(f"/api/visits/{vid}/items/{row['id']}", json={"unit": "spoon"}).status_code
         == 422
     )
+
+
+def test_sample_visit_is_doctor_only_and_only_for_shared_recordings(client, anon):
+    assert anon.post("/api/samples/Trishna/visit").status_code == 401
+    # A patient without a shared recording cannot be queued this way.
+    assert client.post("/api/samples/Ramesh%20Kumar/visit").status_code == 404
