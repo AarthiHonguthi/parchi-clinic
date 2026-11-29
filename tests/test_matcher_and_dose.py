@@ -148,3 +148,26 @@ def test_devanagari_from_browser_speech():
     d = rules.extract([{"speaker": "Doctor", "text": line}], m)
     got = [(match(i.heard, SHELF).brand, i.dose, i.timing, i.days) for i in d.items]
     assert got == [("Dolo 650", "1-0-1", "after food", 5), ("Azithral 500", "1-0-0", None, 3)]
+
+
+@pytest.mark.parametrize(
+    ("text", "previous", "who"),
+    [
+        ("Haan bataiye, kya hua?", None, "Doctor"),
+        ("Doctor sahab, do din se bukhar hai, gale mein dard hai", "Doctor", "Patient"),
+        ("Main Combiflam le raha tha", "Patient", "Patient"),
+        ("Dolo 650 subah shaam khane ke baad paanch din", "Patient", "Doctor"),
+        ("Achha", "Doctor", "Patient"),
+    ],
+)
+def test_speaker_is_guessed_from_words(text, previous, who):
+    assert rules.guess_speaker(text, previous, m) == who
+
+
+def test_auto_label_through_api(client):
+    r = client.post("/api/patients/register", json={"phone": "9876500002"}).json()
+    vid = client.post(f"/api/patients/{r['patient']['id']}/queue").json()["id"]
+    client.post(f"/api/visits/{vid}/start")
+    client.post(f"/api/visits/{vid}/lines", json={"text": "Doctor sahab mujhe bukhar hai"})
+    out = client.post(f"/api/visits/{vid}/lines", json={"text": "Dolo 650 do baar paanch din"})
+    assert [ln["speaker"] for ln in out.json()["lines"]] == ["Patient", "Doctor"]

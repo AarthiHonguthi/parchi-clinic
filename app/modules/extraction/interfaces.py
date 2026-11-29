@@ -2,9 +2,17 @@
 
 import sqlite3
 
-from app.modules.extraction import dose, service, words
+from app.modules.extraction import dose, rules, service, words
+from app.modules.shelf import interfaces as shelf
 
-__all__ = ["build_draft", "check_item", "quantity", "spoken_phone", "voice_note_line"]
+__all__ = [
+    "guess_speaker",
+    "build_draft",
+    "check_item",
+    "quantity",
+    "spoken_phone",
+    "voice_note_line",
+]
 
 
 def build_draft(conn: sqlite3.Connection, lines: list[dict]) -> tuple[dict, str, str]:
@@ -44,3 +52,8 @@ def voice_note_line(
     if days:
         parts.append(f"{words.NUMBER_RO.get(days, str(days))} din")
     return ", ".join(parts) + "."
+
+
+def guess_speaker(conn: sqlite3.Connection, text: str, previous: str | None) -> str:
+    """'Doctor' or 'Patient' from the words. Live label only; the LLM re-labels at End visit."""
+    return rules.guess_speaker(text, previous, shelf.name_matcher(conn))

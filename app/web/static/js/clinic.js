@@ -272,7 +272,7 @@ async function consultPage() {
 
 function line(l, i) {
   if (l.unclear) return `<div class="msg unclear" data-line="${i}">saaf nahi suna · tap to repeat${l.text ? ` (${esc(l.text)})` : ""}</div>`;
-  return `<div class="msg ${esc(l.speaker)}"><small>${esc(l.speaker)}</small>${esc(l.text)}</div>`;
+  return `<div class="msg ${esc(l.speaker)}" data-line="${i}" data-flip="${esc(l.speaker)}" title="Tap if this was the other person" style="cursor:pointer"><small>${esc(l.speaker)}</small>${esc(l.text)}</div>`;
 }
 
 function recording(v, box) {
@@ -281,8 +281,7 @@ function recording(v, box) {
     <div class="row"><button class="mic lg ${on ? "on" : ""}" id="r-mic">${icon("mic")}</button>
       <div><b>${on ? "Listening" : "Tap the mic to listen"}</b> ${on ? '<span class="wave"><i></i><i></i><i></i><i></i><i></i></span>' : ""}
       <div class="muted">${KEYS.speech_to_text ? "Groq Whisper, Hindi-English" : "Browser speech recognition (no key set)"}</div></div>
-      <span class="spacer"></span><span class="muted">Speaking now</span>
-      <div class="seg"><button data-sp="Doctor" class="${S.speaker === "Doctor" ? "on" : ""}">Doctor</button><button data-sp="Patient" class="${S.speaker === "Patient" ? "on" : ""}">Patient</button></div></div>
+      <span class="spacer"></span><span class="muted">Doctor and patient are detected automatically. Tap a line to correct it.</span></div>
     <div class="card-h" style="margin:18px 0 8px"><h2>Live transcript</h2><span class="muted" style="margin-left:auto">${v.transcript.length} lines</span></div>
     <div class="transcript" id="r-lines">${v.transcript.map(line).join("") || empty("mic", "Nothing heard yet.")}</div>
     <div class="row" style="margin-top:12px;flex-wrap:nowrap"><input id="r-type" placeholder="Or type a line and press Enter"><button class="btn ghost" id="r-add">Add</button></div>
@@ -290,7 +289,7 @@ function recording(v, box) {
       <button class="btn lg" id="r-end">${icon("clipboard")} End visit</button></div></div>`;
   const add = async (text, unclear = false) => {
     if (!text && !unclear) return;
-    await postLine(v.id, { speaker: S.speaker, text, unclear });
+    await postLine(v.id, { speaker: "auto", text, unclear });
     if (LAST_RX.test(text) && v.last) { toast("Reading the last prescription"); speak(v.last.items.map((i) => i.voice_line).join(" ")); }
     recording(Object.assign(await api("GET", `/api/visits/${v.id}`), { last: v.last }), box);
   };
@@ -298,7 +297,11 @@ function recording(v, box) {
     if (S.rec) { S.rec(); S.rec = null; } else S.rec = startListening((text, unclear) => add(text, unclear));
     recording(v, box);
   };
-  $$("[data-sp]", box).forEach((b) => (b.onclick = () => { S.speaker = b.dataset.sp; recording(v, box); }));
+  $$(".msg[data-flip]", box).forEach((el) => (el.onclick = async () => {
+    const to = el.dataset.flip === "Doctor" ? "Patient" : "Doctor";
+    await api("PATCH", `/api/visits/${v.id}/lines/${el.dataset.line}`, { speaker: to });
+    recording(Object.assign(await api("GET", `/api/visits/${v.id}`), { last: v.last }), box);
+  }));
   $("#r-add").onclick = () => { const t = $("#r-type").value.trim(); $("#r-type").value = ""; add(t); };
   $("#r-type").onkeydown = (e) => e.key === "Enter" && $("#r-add").click();
   $$(".msg.unclear", box).forEach((el) => (el.onclick = async () => {
@@ -308,7 +311,8 @@ function recording(v, box) {
     consultPage();
   }));
   $("#r-demo").onclick = async () => {
-    for (const [who, text] of await api("GET", "/api/demo-script")) await api("POST", `/api/visits/${v.id}/lines`, { speaker: who === "D" ? "Doctor" : "Patient", text });
+    // Sent without labels, so the demo shows automatic speaker detection.
+    for (const [, text] of await api("GET", "/api/demo-script")) await api("POST", `/api/visits/${v.id}/lines`, { speaker: "auto", text });
     consultPage();
   };
   $("#r-end").onclick = async () => {

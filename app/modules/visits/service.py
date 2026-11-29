@@ -176,6 +176,9 @@ def add_line(
     _require(v, "recording")
     # Browser speech and Whisper may return Devanagari; the parser reads Latin Hinglish.
     text = shelf.to_latin(text)
+    if speaker not in ("Doctor", "Patient"):
+        previous = v["transcript"][-1]["speaker"] if v["transcript"] else None
+        speaker = extraction.guess_speaker(conn, text, previous)
     lines = v["transcript"] + [{"speaker": speaker, "text": text.strip(), "unclear": unclear}]
     conn.execute(
         "UPDATE visit SET transcript = ? WHERE id = ?",
