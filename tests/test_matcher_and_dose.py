@@ -119,3 +119,22 @@ def test_rule_parser_on_a_visit():
 def test_unclear_lines_are_ignored():
     d = rules.extract([{"speaker": "Doctor", "text": "Dolo 650 paanch din", "unclear": True}], m)
     assert d.items == []
+
+
+def test_each_medicine_reads_only_its_own_words():
+    """Live bug: the model gave Azithral the Dolo dose when both were in one sentence."""
+    from app.modules.extraction.service import _own_words
+
+    text = "Dolo 650 subah shaam khane ke baad paanch din, Azitral 500 ek subah teen din"
+    said, shared = _own_words(text, "Azitral", m)
+    assert shared is True
+    assert dose.parse(said) == dose.Dose("1-0-0", None, 3)
+    said, _ = _own_words(text, "Dolo", m)
+    assert dose.parse(said) == dose.Dose("1-0-1", "after food", 5)
+
+
+def test_single_medicine_line_is_not_shared():
+    from app.modules.extraction.service import _own_words
+
+    _, shared = _own_words("Dolo 650 do baar", "Dolo", m)
+    assert shared is False

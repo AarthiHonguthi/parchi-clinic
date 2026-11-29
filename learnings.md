@@ -52,3 +52,9 @@ medicine that isn't on the shelf.
 **Context:** team discussion on who registers patients.
 **Decision / Learning:** compounder (front desk, registration, consent), doctor, pharmacist (dispensing, stock), patient. The clinic dashboard at `/clinic` is role-wise; the patient's WhatsApp demo lives at `/phone`.
 **Do / Don't:** never call the dispensing role "compounder".
+
+## 2026-11-29: Live provider test: Sarvam Saaras beats Whisper on Hinglish dose words
+**Context:** first run with real keys. Same Hindi clip (made by Sarvam Bulbul) sent to both.
+**Decision / Learning:** Groq Whisper heard "subah shaam" as "Shabha, Shabha" and "teen din" as "teem din", even with dose words in the prompt. Sarvam `saaras:v3` in `translit` mode returned "subah shaam khane ke baad paanch din ... subah teen din" in Latin script. Speech-to-text order is now Sarvam, then Groq Whisper, then the browser. Also found: Groq no longer serves Llama 3.3 (extraction now `openai/gpt-oss-120b`), Sarvam retired `bulbul:v2` (now `bulbul:v3`, speaker `priya`).
+**Why:** the dose parser and shelf matcher read romanised Hinglish; Devanagari or misspelt dose words turn rows yellow.
+**Do / Don't:** re-test with real voices from a clinic, not only synthetic audio. Keep model names in config so a retired model is a one-line change.

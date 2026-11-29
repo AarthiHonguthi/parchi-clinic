@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from app.modules.messaging.router import router as messaging
 from app.modules.shelf.router import router as shelf
 from app.modules.stock.router import router as pharmacy
 from app.modules.visits.router import router as visits
+from app.worker import outbox
 
 WEB = Path(__file__).parent / "web"
 
@@ -21,7 +24,13 @@ async def lifespan(_: FastAPI):
     db.migrate()
     with db.session() as conn:
         seed.seed_if_empty(conn)
+    # The WhatsApp sender runs only with WA_TOKEN and WA_PHONE_NUMBER_ID set.
+    worker = asyncio.create_task(outbox.loop()) if key_status()["whatsapp"] else None
     yield
+    if worker:
+        worker.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await worker
 
 
 app = FastAPI(title="Parchi Clinic", lifespan=lifespan)

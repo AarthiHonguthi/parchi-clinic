@@ -32,6 +32,13 @@ def tts(text: str = Query(..., max_length=1500)):
     )
 
 
+@router.get("/outbox/{visit_id}")
+def outbox_status(visit_id: int):
+    """WhatsApp delivery for a visit: in_app (no keys), pending, sent or failed with a reason."""
+    with session() as conn:
+        return service.outbox_status(conn, visit_id)
+
+
 @router.get("/{patient_id}")
 def thread(patient_id: int):
     with session() as conn:

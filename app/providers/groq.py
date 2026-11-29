@@ -1,12 +1,11 @@
-"""Groq: Whisper for speech-to-text, Llama for extraction. Fallbacks live in the callers."""
+"""Groq: Whisper (second choice for speech-to-text) and an open LLM for extraction."""
 
 import json
-from dataclasses import dataclass
 
 import httpx
 
 from app import config
-from app.providers.base import Guard, ProviderUnavailable
+from app.providers.base import Guard, ProviderUnavailable, Transcript
 
 BASE = "https://api.groq.com/openai/v1"
 _stt = Guard("groq-stt", "GROQ_API_KEY", "DAILY_STT_LIMIT")
@@ -15,12 +14,6 @@ _llm = Guard("groq-llm", "GROQ_API_KEY", "DAILY_LLM_LIMIT")
 # Whisper confidence thresholds for "saaf nahi suna".
 LOW_LOGPROB = -1.0
 HIGH_NO_SPEECH = 0.6
-
-
-@dataclass(frozen=True)
-class Transcript:
-    text: str
-    unclear: bool
 
 
 def transcribe(audio: bytes, filename: str, hint: str = "") -> Transcript:
@@ -50,7 +43,7 @@ def transcribe(audio: bytes, filename: str, hint: str = "") -> Transcript:
         s.get("avg_logprob", 0) < LOW_LOGPROB or s.get("no_speech_prob", 0) > HIGH_NO_SPEECH
         for s in segments
     )
-    return Transcript(text=(body.get("text") or "").strip(), unclear=unclear)
+    return Transcript((body.get("text") or "").strip(), unclear, "groq")
 
 
 def chat_json(system: str, user: str) -> dict:

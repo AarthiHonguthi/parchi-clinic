@@ -7,10 +7,16 @@ from pydantic import BaseModel
 from app.db import session
 from app.modules.extraction import words
 from app.modules.shelf import interfaces as shelf
-from app.providers import groq
+from app.providers import groq, sarvam
 from app.providers.base import ProviderUnavailable
 
 router = APIRouter(prefix="/api/speech", tags=["speech"])
+
+# Whisper spells Hinglish dose words better when it has seen them in the prompt.
+DOSE_HINT = (
+    "Doctor-patient baat, Hindi-English. subah shaam, raat ko ek, dopahar, teeno time, "
+    "khane ke baad, khane se pehle, khali pet, ek din, do din, teen din, paanch din, saat din."
+)
 
 
 @router.post("/transcribe")
@@ -21,13 +27,22 @@ async def transcribe(audio: Annotated[UploadFile, File()], hint: Annotated[str, 
         return {"text": "", "unclear": True, "provider": "none"}
     with session() as conn:
         names = ", ".join(shelf.names_for_hint(conn))
-    try:
-        t = groq.transcribe(data, audio.filename or "chunk.webm", f"{hint} {names}".strip())
-    except ProviderUnavailable as exc:
-        return JSONResponse(status_code=503, content={"error": str(exc)})
-    finally:
-        del data
-    return {"text": t.text, "unclear": t.unclear or not t.text, "provider": "groq"}
+    name = audio.filename or "chunk.webm"
+    whisper_hint = f"{DOSE_HINT} {hint} Dawai: {names}".strip()
+    errors = []
+    # Sarvam first (best on Hinglish dose words in our test), then Groq Whisper.
+    # The audio only lives in this request's memory and is never written to disk.
+    for provider in ("sarvam", "groq"):
+        try:
+            t = (
+                sarvam.transcribe(data, name)
+                if provider == "sarvam"
+                else groq.transcribe(data, name, whisper_hint)
+            )
+            return {"text": t.text, "unclear": t.unclear or not t.text, "provider": t.provider}
+        except ProviderUnavailable as exc:
+            errors.append(f"{provider}: {exc}")
+    return JSONResponse(status_code=503, content={"error": "; ".join(errors)})
 
 
 class PhoneText(BaseModel):
