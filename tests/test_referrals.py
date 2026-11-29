@@ -125,3 +125,15 @@ def test_page_escapes_what_was_said(client):
     url = client.post(f"/api/referrals/{ref['id']}/consent", json={"yes": True}).json()["url"]
     html = client.get(url).text
     assert "<script>x</script>" not in html and "&lt;b&gt;pain&lt;/b&gt;" in html
+
+
+def test_whatsapp_text_carries_full_link_when_public_url_set(client, monkeypatch):
+    monkeypatch.setenv("PUBLIC_URL", "https://clinic.example.org/")
+    pid, vid = given_visit(client)
+    ref = client.post(
+        "/api/referrals", json={"visit_id": vid, "to_place": "PHC", "reason": "x-ray chahiye"}
+    ).json()
+    url = client.post(f"/api/referrals/{ref['id']}/consent", json={"yes": True}).json()["url"]
+    msgs = client.get(f"/api/messages/{pid}").json()["messages"]
+    sent = [m["text"] for m in msgs if "referral" in str(m.get("kind", "")) or url in m["text"]]
+    assert any(f"https://clinic.example.org{url}" in t for t in sent)

@@ -33,6 +33,12 @@ _ENGLISH = re.compile(
 _LEAD = re.compile(r"^(?:kyunki|kyonki|because|for|reason)\b[\s:,-]*", re.IGNORECASE)
 
 
+def public_link(token: str) -> str:
+    """Full link for WhatsApp when PUBLIC_URL is set; otherwise the in-app path."""
+    base = config.env("PUBLIC_URL").rstrip("/")
+    return f"{base}/r/{token}"
+
+
 class ReferralError(Exception):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
@@ -182,7 +188,7 @@ def consent(conn: sqlite3.Connection, referral_id: int, yes: bool) -> dict:
                 r["patient_id"],
                 r["visit_id"],
                 "referral",
-                SHARED.format(place=r["to_place"], days=LINK_DAYS, url=f"/r/{token}"),
+                SHARED.format(place=r["to_place"], days=LINK_DAYS, url=public_link(token)),
                 {"url": f"/r/{token}", "place": r["to_place"], "expires_at": expires},
                 f"referral-{referral_id}",
             )
