@@ -504,3 +504,19 @@ tr.real td:first-child { box-shadow: inset 3px 0 0 #2ab3c8; }
 .add-combo .combo-ic svg.i { width: 16px; height: 16px; }
 .add-combo input { width: 100%; padding-left: 36px; }
 .add-combo .combo-menu { top: auto; bottom: calc(100% + 6px); }  /* opens upward: it sits at the bottom of the draft */
+
+/* Amount per dose: number + tab/ml. Wide enough that "tab" never truncates. */
+.rx .fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 150px 112px; }
+.rx .amt input { text-align: center; font-weight: 600; }
+.rx .amt .dd { width: 78px; flex: none; }
+.rx .amt .dd-btn { padding: 7px 8px 7px 12px; justify-content: space-between; }
+.rx .amt .dd-btn > span { overflow: visible; }
+.rx .amt .dd-menu { min-width: 90px; left: auto; right: 0; }
+@media (max-width: 760px) { .rx .fields { grid-template-columns: 1fr 1fr; } }
+
+/* tab / ml always reads in full. */
+.rx .amt .dd { width: 84px; }
+.rx .amt .dd-btn { gap: 4px; padding: 7px 8px 7px 12px; }
+.rx .amt .dd-btn > span { overflow: visible; text-overflow: clip; white-space: nowrap; flex: 1 0 auto; }
+.rx .amt .dd-chev { width: 14px; height: 14px; flex: none; }
+.rx .amt input { width: auto; flex: 1 1 0; }

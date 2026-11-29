@@ -661,10 +661,12 @@ async function draft(v, box) {
   $$("[data-field]", box).forEach((el) => (el.onchange = () => {
     const f = el.dataset.field;
     const change = { [f]: numeric.has(f) ? (el.value ? Number(el.value) : null) : el.value || null };
-    if (f === "per_dose") {
-      if (!el.value) return;
-      const [n, u] = el.value.split("|");
-      return patch(el.dataset.item, { amount: Number(n), unit: u });
+    // The number and the unit always travel together.
+    if (f === "amount" || f === "unit") {
+      const id = el.dataset.item;
+      const n = $(`[data-field="amount"][data-item="${id}"]`, box).value;
+      const u = $(`select[data-field="unit"][data-item="${id}"]`, box).value;
+      return patch(id, { amount: n ? Number(n) : null, unit: u });
     }
     patch(el.dataset.item, change);
   }));
@@ -788,23 +790,14 @@ function rxRow(i) {
       <label class="days ${i.days ? "" : "missing"}"><input type="number" min="1" max="365" data-item="${i.id}" data-field="days" value="${i.days ?? ""}" placeholder="?"><span>days</span></label></div></div>`;
 }
 
-/* Per dose, one dropdown: tablets for tablets, ml for syrups, both when the form is unknown.
-   A syrup with nothing picked is marked missing, never guessed. */
-const TAB_STEPS = [0.5, 1, 1.5, 2, 3];
-const ML_STEPS = [2.5, 5, 7.5, 10, 15, 20];
-const amountLabel = (n, unit) => (unit === "ml" ? `${n} ml` : `${{ 0.5: "½", 1.5: "1½" }[n] || n} tab`);
-
+/* Per dose: a number you type, and a tab / ml dropdown. Tablets start at 1 tab; a syrup starts on ml
+   with no number, marked missing, because an amount is never guessed. */
 function amountField(i) {
-  const liquid = i.form === "syrup";
-  const unit = i.unit || (liquid ? "ml" : "tab");
-  const amount = i.amount ?? (unit === "tab" ? 1 : null);
-  const groups = !i.medicine_id ? [["tab", TAB_STEPS], ["ml", ML_STEPS]] : liquid ? [["ml", ML_STEPS]] : [["tab", TAB_STEPS]];
-  const opts = groups.flatMap(([u, steps]) => {
-    const list = amount && u === unit && !steps.includes(amount) ? [...steps, amount].sort((a, b) => a - b) : steps;
-    return list.map((n) => `<option value="${n}|${u}" ${n === amount && u === unit ? "selected" : ""}>${amountLabel(n, u)}</option>`);
-  }).join("");
-  return `<select data-item="${i.id}" data-field="per_dose" class="per-dose ${amount ? "" : "missing"}" title="How much each time">
-    ${amount ? "" : `<option value="" selected>${unit === "ml" ? "ml?" : "amount?"}</option>`}${opts}</select>`;
+  const unit = i.unit || (i.form === "syrup" ? "ml" : "tab");
+  const val = i.amount ?? (unit === "tab" ? 1 : "");
+  return `<div class="amt ${val === "" ? "missing" : ""}" title="How much each time">
+    <input type="number" min="0.5" max="100" step="0.5" data-item="${i.id}" data-field="amount" value="${val}" placeholder="?">
+    <select data-item="${i.id}" data-field="unit" class="unit"><option value="tab" ${unit === "tab" ? "selected" : ""}>tab</option><option value="ml" ${unit === "ml" ? "selected" : ""}>ml</option></select></div>`;
 }
 
 // ---------- pharmacist ----------
