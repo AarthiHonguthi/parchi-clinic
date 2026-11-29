@@ -138,3 +138,13 @@ def test_single_medicine_line_is_not_shared():
 
     _, shared = _own_words("Dolo 650 do baar", "Dolo", m)
     assert shared is False
+
+
+def test_devanagari_from_browser_speech():
+    """Chrome's Hindi recognition returns Devanagari; it must still match and parse."""
+    from app.modules.shelf.translit import to_latin
+
+    line = to_latin("डोलो छः सौ पचास सुबह शाम खाने के बाद पाँच दिन, अजित्रल पाँच सौ एक सुबह तीन दिन")
+    d = rules.extract([{"speaker": "Doctor", "text": line}], m)
+    got = [(match(i.heard, SHELF).brand, i.dose, i.timing, i.days) for i in d.items]
+    assert got == [("Dolo 650", "1-0-1", "after food", 5), ("Azithral 500", "1-0-0", None, 3)]

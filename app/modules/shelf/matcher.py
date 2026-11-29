@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 
 from rapidfuzz import fuzz
 
+from app.modules.shelf.translit import to_latin
+
 GREEN_SCORE = 85
 YELLOW_SCORE = 65
 CLEAR_GAP = 8  # best must beat the next different medicine by this much to be green
@@ -33,7 +35,7 @@ class Match:
 
 
 def normalise(text: str) -> str:
-    text = text.lower().replace("-", " ")
+    text = to_latin(text).lower().replace("-", " ")
     text = re.sub(r"[^a-z0-9 ]+", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 
