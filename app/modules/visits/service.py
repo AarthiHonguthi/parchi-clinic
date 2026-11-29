@@ -184,17 +184,20 @@ def add_line(
     text: str,
     unclear: bool,
     voiceprint: list[float] | None = None,
+    t0: float | None = None,
+    t1: float | None = None,
 ) -> dict:
     v = visit(conn, visit_id)
     _require(v, "recording")
     # Browser speech and Whisper may return Devanagari; the parser reads Latin Hinglish.
     text = shelf.to_latin(text)
     if speaker not in ("Doctor", "Patient"):
-        previous = v["transcript"][-1]["speaker"] if v["transcript"] else None
-        speaker = extraction.guess_speaker(conn, text, previous)
+        speaker = extraction.live_speaker(conn, _raw_lines(conn, visit_id), text, voiceprint)
     line = {"speaker": speaker, "text": text.strip(), "unclear": unclear}
     if voiceprint:
         line["vp"] = voiceprint  # kept only until End visit, then deleted
+    if t0 is not None and t1 is not None:
+        line["t"] = [round(t0, 2), round(t1, 2)]  # where this clip sits in the recording
     lines = _raw_lines(conn, visit_id) + [line]
     conn.execute(
         "UPDATE visit SET transcript = ? WHERE id = ?",
@@ -236,8 +239,8 @@ def _write_items(conn: sqlite3.Connection, visit_id: int, rows: list[dict]) -> N
     for i, it in enumerate(rows, start=1):
         conn.execute(
             """INSERT INTO rx_item (clinic_id, visit_id, position, heard, medicine_id, status,
-               flag_reason, confidence, options_json, dose, timing, days, qty)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               flag_reason, confidence, options_json, dose, timing, days, qty, evidence)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 C,
                 visit_id,
@@ -252,6 +255,7 @@ def _write_items(conn: sqlite3.Connection, visit_id: int, rows: list[dict]) -> N
                 it.get("timing"),
                 it.get("days"),
                 it.get("qty"),
+                it.get("evidence"),
             ),
         )
 
@@ -485,3 +489,43 @@ def patients_list(conn: sqlite3.Connection) -> list[dict]:
         (C,),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def use_final_transcript(conn: sqlite3.Connection, visit_id: int, segments: list[dict]) -> int:
+    """Replace the live clip lines with the whole-recording transcript (more accurate).
+
+    Each sentence keeps the voice and speaker guess of the live clip it overlaps in time, so the
+    voice hints survive. Returns how many sentences were kept.
+    """
+    v = visit(conn, visit_id)
+    _require(v, "recording")
+    live = [ln for ln in _raw_lines(conn, visit_id) if ln.get("t")]
+    lines: list[dict] = []
+    for seg in segments:
+        text = shelf.to_latin(seg["text"]).strip()
+        if not text:
+            continue
+        mid = (seg["start"] + seg["end"]) / 2
+        near = min(
+            live,
+            key=lambda ln: 0
+            if ln["t"][0] <= mid <= ln["t"][1]
+            else min(abs(mid - ln["t"][0]), abs(mid - ln["t"][1])),
+            default=None,
+        )
+        vp = near.get("vp") if near else None
+        line = {
+            "speaker": extraction.live_speaker(conn, lines, text, vp),
+            "text": text,
+            "unclear": bool(seg.get("unclear")),
+            "t": [round(seg["start"], 2), round(seg["end"], 2)],
+        }
+        if vp:
+            line["vp"] = vp
+        lines.append(line)
+    if lines:
+        conn.execute(
+            "UPDATE visit SET transcript = ? WHERE id = ?",
+            (json.dumps(lines, ensure_ascii=False), visit_id),
+        )
+    return len(lines)

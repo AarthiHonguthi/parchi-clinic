@@ -54,3 +54,28 @@ def test_without_voiceprints_labels_are_untouched():
     lines = [{"speaker": "Patient", "text": "Mujhe bukhar hai"}]
     assert voices.assign(lines, m) == 0
     assert lines[0]["speaker"] == "Patient"
+
+
+def test_one_person_talking_stays_one_label_live():
+    """Live complaint: one person speaking was split into Doctor and Patient."""
+    earlier = []
+    for k, text in enumerate(["Haan bataiye", "Mujhe bukhar hai", "Dolo 650 do baar", "Achha"]):
+        who = voices.live_label(earlier, near(DOC, k), "Patient" if k % 2 else "Doctor")
+        earlier.append({"speaker": who, "text": text, "vp": near(DOC, k)})
+    assert {ln["speaker"] for ln in earlier} == {"Doctor"}
+
+
+def test_second_voice_gets_the_other_role_live():
+    earlier = [{"speaker": "Doctor", "text": "Haan bataiye", "vp": DOC}]
+    assert voices.live_label(earlier, PAT, "Doctor") == "Patient"
+    assert voices.live_label(earlier, near(DOC, 1), "Patient") == "Doctor"
+
+
+def test_one_voice_at_end_visit_is_one_speaker():
+    lines = [
+        {"speaker": "Doctor", "text": "Haan bataiye kya hua", "vp": near(DOC, 0)},
+        {"speaker": "Patient", "text": "Mujhe bukhar hai", "vp": near(DOC, 1)},
+        {"speaker": "Doctor", "text": "Dolo 650 do baar paanch din", "vp": near(DOC, 2)},
+    ]
+    assert voices.assign(lines, m) == 1
+    assert {ln["speaker"] for ln in lines} == {"Doctor"}

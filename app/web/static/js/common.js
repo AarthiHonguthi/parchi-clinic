@@ -94,7 +94,7 @@ const recorderType = () => ["audio/webm;codecs=opus", "audio/webm", "audio/mp4",
 
 async function transcribeBlob(blob, hint = "") {
   const fd = new FormData();
-  fd.append("audio", blob, blob.type === "audio/wav" ? "chunk.wav" : blob.type.includes("mp4") ? "chunk.mp4" : "chunk.webm");
+  fd.append("audio", blob, blob.name || (blob.type === "audio/wav" ? "chunk.wav" : blob.type.includes("mp4") ? "chunk.mp4" : "chunk.webm"));
   fd.append("hint", hint);
   return api("POST", "/api/speech/transcribe", fd);
 }
@@ -114,7 +114,7 @@ function wavBlob(samples, rate) {
 
 /* Continuous listening for a consultation. Groq when the key is set (short self-contained clips,
    so each one is a valid file), else the browser's own recogniser. Returns a stop function. */
-function startListening(onLine) {
+function startListening(onLine, opts = {}) {
   const stops = [];
   let running = true;
   if (KEYS.speech_to_text && navigator.mediaDevices && (window.AudioContext || window.webkitAudioContext)) {
@@ -125,26 +125,49 @@ function startListening(onLine) {
       const ctx = new Ctx({ sampleRate: 16000 });
       const src = ctx.createMediaStreamSource(stream);
       const node = ctx.createScriptProcessor(4096, 1, 1);
+      // Cut clips at natural pauses (4 to 12 s) so Whisper hears whole phrases, not half words.
+      const rate = ctx.sampleRate;
       let chunks = [];
-      node.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-      src.connect(node);
-      node.connect(ctx.destination);
+      let clipLen = 0;
+      let quiet = 0;
+      let loud = false;
+      let base = opts.offset || 0; // samples already recorded earlier in this visit
       const flush = async () => {
         const parts = chunks;
+        const n = clipLen;
+        const start = base;
         chunks = [];
-        const n = parts.reduce((a, c) => a + c.length, 0);
-        if (n < ctx.sampleRate * 0.8) return;
+        clipLen = 0;
+        quiet = 0;
+        base += n;
+        const hadVoice = loud;
+        loud = false;
+        if (n < rate * 0.8 || !hadVoice) return; // silence only: nothing to send
         const pcm = new Float32Array(n);
         let o = 0;
         for (const c of parts) { pcm.set(c, o); o += c.length; }
         try {
-          const t = await transcribeBlob(wavBlob(pcm, ctx.sampleRate));
-          if (t.text || t.unclear) onLine(t.text || "", t.unclear, t.voiceprint || null);
+          const t = await transcribeBlob(wavBlob(pcm, rate));
+          if (t.text || t.unclear) onLine(t.text || "", t.unclear, t.voiceprint || null, start / rate, (start + n) / rate);
         } catch (e) {
-          if (e.status === 503) { KEYS.speech_to_text = false; toast("Speech-to-text unavailable. Use the browser mic or type."); }
+          if (e.status === 503) { KEYS.speech_to_text = false; toast("Speech-to-text unavailable. Use Paste text instead."); }
         }
       };
-      const timer = setInterval(flush, 6000);
+      node.onaudioprocess = (e) => {
+        const buf = new Float32Array(e.inputBuffer.getChannelData(0));
+        chunks.push(buf);
+        clipLen += buf.length;
+        opts.onPcm?.(buf);
+        let sum = 0;
+        for (const s of buf) sum += s * s;
+        const rms = Math.sqrt(sum / buf.length);
+        if (rms > 0.015) { loud = true; quiet = 0; } else quiet += buf.length;
+        const secs = clipLen / rate;
+        if ((secs >= 4 && quiet >= rate * 0.4) || secs >= 12) flush();
+      };
+      src.connect(node);
+      node.connect(ctx.destination);
+      const timer = setInterval(() => {}, 60000);
       stops.push(() => { clearInterval(timer); flush(); node.disconnect(); src.disconnect(); ctx.close(); stream.getTracks().forEach((tr) => tr.stop()); });
     }).catch(() => toast("Microphone permission is needed"));
   } else if (SR) {
@@ -165,6 +188,35 @@ function startListening(onLine) {
     toast("This browser has no speech recognition. Type the lines instead.");
   }
   return () => { running = false; stops.forEach((f) => f()); };
+}
+
+/* Live mic level and frequency bars for the listening animation. Returns a stop function. */
+function micMeter(onFrame) {
+  let stopped = false;
+  let cleanup = () => {};
+  if (!navigator.mediaDevices) return () => {};
+  navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
+    if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    const an = ctx.createAnalyser();
+    an.fftSize = 128;
+    ctx.createMediaStreamSource(stream).connect(an);
+    const wave = new Uint8Array(an.fftSize);
+    const freqs = new Uint8Array(an.frequencyBinCount);
+    let raf = 0;
+    const tick = () => {
+      an.getByteTimeDomainData(wave);
+      an.getByteFrequencyData(freqs);
+      let sum = 0;
+      for (const v of wave) sum += ((v - 128) / 128) ** 2;
+      onFrame(Math.sqrt(sum / wave.length), freqs);
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    cleanup = () => { cancelAnimationFrame(raf); ctx.close(); stream.getTracks().forEach((t) => t.stop()); };
+  }).catch(() => {});
+  return () => { stopped = true; cleanup(); };
 }
 
 /* One short utterance: a phone number, "ready". */

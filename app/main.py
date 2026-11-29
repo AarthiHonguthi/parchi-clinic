@@ -43,6 +43,15 @@ for r in (visits, speech, shelf, pharmacy, messaging):
 app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")
 
 
+@app.middleware("http")
+async def always_fresh(request, call_next):
+    """Pages and scripts are tiny; always revalidate so a rebuild is seen without a hard refresh."""
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.get("/api/health")
 def health():
     try:

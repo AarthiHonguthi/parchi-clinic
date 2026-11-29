@@ -4,7 +4,7 @@ import sqlite3
 
 from app.modules.visits import service
 
-__all__ = ["VisitError", "approved_waiting", "audit", "mark_given", "visit"]
+__all__ = ["use_final_transcript", "VisitError", "approved_waiting", "audit", "mark_given", "visit"]
 
 VisitError = service.VisitError
 
@@ -26,3 +26,8 @@ def audit(
     conn: sqlite3.Connection, actor: str, action: str, entity: str, before=None, after=None
 ) -> None:
     service.audit(conn, actor, action, entity, before, after)
+
+
+def use_final_transcript(conn: sqlite3.Connection, visit_id: int, segments: list[dict]) -> int:
+    """Swap the live clips for the whole-recording transcript. Returns sentences kept."""
+    return service.use_final_transcript(conn, visit_id, segments)

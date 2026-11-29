@@ -27,6 +27,7 @@ PROVIDER_KEYS = {
 }
 
 GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
+GROQ_FINAL_STT_MODEL = os.getenv("GROQ_FINAL_STT_MODEL", "").strip() or "whisper-large-v3"
 GROQ_LLM_MODEL = os.getenv("GROQ_LLM_MODEL", "openai/gpt-oss-120b")
 
 

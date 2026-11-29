@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from app.db import session
 from app.modules.extraction import words
 from app.modules.shelf import interfaces as shelf
+from app.modules.visits import interfaces as visits
 from app.providers import groq, voice
 from app.providers.base import ProviderUnavailable
 
@@ -62,3 +63,44 @@ class PhoneText(BaseModel):
 @router.post("/phone")
 def phone(body: PhoneText):
     return {"phone": words.spoken_phone(body.text)}
+
+
+MAX_UPLOAD = 24 * 1024 * 1024  # Groq's limit is 25 MB on the free tier
+
+
+async def _segments(audio: UploadFile, hint: str) -> list[dict] | JSONResponse:
+    data = await audio.read()
+    if len(data) > MAX_UPLOAD:
+        return JSONResponse(status_code=413, content={"error": "Recording is over 24 MB"})
+    with session() as conn:
+        names = ", ".join(shelf.names_for_hint(conn))
+    try:
+        return await asyncio.to_thread(
+            groq.transcribe_segments,
+            data,
+            audio.filename or "visit.wav",
+            f"{DOSE_HINT} {hint} Dawai: {names}".strip(),
+        )
+    except ProviderUnavailable as exc:
+        return JSONResponse(status_code=503, content={"error": str(exc)})
+
+
+@router.post("/whole")
+async def whole(audio: Annotated[UploadFile, File()], hint: Annotated[str, Form()] = ""):
+    """An uploaded recording (mp3, m4a, wav...) as sentences. Audio is never stored."""
+    out = await _segments(audio, hint)
+    return out if isinstance(out, JSONResponse) else {"segments": out}
+
+
+@router.post("/final/{visit_id}")
+async def final(visit_id: int, audio: Annotated[UploadFile, File()]):
+    """At Done conversation: the full recording again, on the accurate model, replaces the clips."""
+    out = await _segments(audio, "")
+    if isinstance(out, JSONResponse):
+        return out
+    with session() as conn:
+        try:
+            kept = visits.use_final_transcript(conn, visit_id, out)
+        except visits.VisitError as exc:
+            return JSONResponse(status_code=exc.status, content={"error": str(exc)})
+    return {"sentences": kept}

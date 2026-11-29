@@ -33,6 +33,8 @@ class Line(BaseModel):
     text: str
     unclear: bool = False
     voiceprint: list[float] | None = Field(default=None, max_length=1024)
+    t0: float | None = None  # seconds into the recording where this clip starts
+    t1: float | None = None
 
 
 class LineEdit(BaseModel):
@@ -104,7 +106,16 @@ def start(visit_id: int):
 
 @router.post("/visits/{visit_id}/lines")
 def add_line(visit_id: int, body: Line):
-    return _run(service.add_line, visit_id, body.speaker, body.text, body.unclear, body.voiceprint)
+    return _run(
+        service.add_line,
+        visit_id,
+        body.speaker,
+        body.text,
+        body.unclear,
+        body.voiceprint,
+        body.t0,
+        body.t1,
+    )
 
 
 @router.patch("/visits/{visit_id}/lines/{index}")

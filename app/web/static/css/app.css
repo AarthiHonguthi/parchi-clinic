@@ -231,3 +231,25 @@ select.missing, input.missing { border-color: #f1c56b; background: #fffaf0; }
 .wa-compose { display: flex; gap: 6px; padding: 8px; background: #f0f2f5; align-items: center; }
 .wa-compose input { border-radius: 22px; border: 0; padding: 10px 14px; }
 .wa-compose .mic { width: 42px; height: 42px; background: #00a884; box-shadow: none; }
+
+/* ---------- listening screen ---------- */
+.listen { text-align: center; padding: 34px 20px 28px; --q: #94a3b8; }
+.listen.q-green { --q: #16a34a; }
+.listen.q-yellow { --q: #d97706; }
+.listen.q-red { --q: #dc2626; }
+.orb { position: relative; width: 170px; height: 170px; margin: 6px auto 14px; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
+.orb .core { position: relative; z-index: 2; width: 104px; height: 104px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--q) 70%, #fff), var(--q));
+  box-shadow: 0 12px 34px color-mix(in srgb, var(--q) 45%, transparent); transition: background .5s, box-shadow .5s, transform .08s linear; }
+.orb .core svg.i { width: 40px; height: 40px; stroke-width: 2.2; }
+.orb .ring { position: absolute; inset: 18px; border-radius: 50%; border: 2px solid var(--q); opacity: 0; transition: border-color .5s; }
+.listen.on .ring { animation: ripple 2.4s infinite ease-out; }
+.listen.on .r2 { animation-delay: .8s; }
+.listen.on .r3 { animation-delay: 1.6s; }
+@keyframes ripple { 0% { transform: scale(.75); opacity: .55; } 100% { transform: scale(1.45); opacity: 0; } }
+.bars { display: flex; gap: 4px; justify-content: center; align-items: center; height: 44px; margin-bottom: 14px; }
+.bars i { width: 4px; height: 4px; border-radius: 3px; background: var(--q); opacity: .75; transition: height .08s linear, background .5s; }
+.q-label { display: inline-flex; gap: 9px; align-items: center; font-size: 17px; margin-bottom: 4px; }
+.q-label .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--q); box-shadow: 0 0 0 4px color-mix(in srgb, var(--q) 22%, transparent); transition: background .5s; }
+.listen.on .q-label .dot { animation: blink 1.6s infinite; }
+@keyframes blink { 50% { opacity: .35; } }

@@ -243,9 +243,7 @@ async function consultPage() {
         <div class="muted" style="margin-top:10px">Consent: ${p.consent_at ? "given" : "not given"}</div></div>
       <div class="card"><div class="card-h">${icon("history")}<h2>Last prescription</h2></div>
         ${v.last ? `<div class="muted" style="margin-bottom:6px">${when(v.last.approved_at || v.last.created_at)} · ${esc(v.last.complaints || "")}</div>
-          ${v.last.items.map((i) => `<div class="item">${pill(i)}<div class="t"><b>${esc(i.brand)}</b><span class="muted">${esc(i.dose || "")} · ${esc(i.timing || "")} · ${i.days ?? "?"} days</span></div></div>`).join("")}
-          <div class="row" style="margin-top:10px"><button class="btn sm ghost" id="c-read">${icon("volume")} Read aloud</button>
-          ${["queued", "recording", "draft"].includes(v.state) ? `<button class="btn sm ghost" id="c-same">${icon("copy")} Same as last time</button>` : ""}</div>`
+          ${v.last.items.map((i) => `<div class="item">${pill(i)}<div class="t"><b>${esc(i.brand)}</b><span class="muted">${esc(i.dose || "")} · ${esc(i.timing || "")} · ${i.days ?? "?"} days</span></div></div>`).join("")}`
           : empty("history", "First visit.")}</div>
       ${replies.length ? `<div class="card"><div class="card-h">${icon("message")}<h2>Patient replies</h2></div>${replies.map((m) => `<div class="item"><div class="t"><b>${esc(m.text)}</b><span class="muted">${when(m.created_at)}</span></div></div>`).join("")}</div>` : ""}
       <div class="card"><div class="card-h"><h2>Queue</h2></div>${queueList(q, true)}</div>
@@ -253,11 +251,6 @@ async function consultPage() {
     <div id="c-main"></div>
   </div>`;
   $$("[data-visit]").forEach((el) => (el.onclick = () => go("consult", { visitId: Number(el.dataset.visit) })));
-  if (v.last) {
-    $("#c-read").onclick = () => speak(v.last.items.map((i) => i.voice_line).join(" "));
-    const same = $("#c-same");
-    if (same) same.onclick = async () => { try { await api("POST", `/api/visits/${v.id}/same-as-last`); consultPage(); } catch (e) { toast(e.message); } };
-  }
   const box = $("#c-main");
   if (v.state === "queued") {
     box.innerHTML = `<div class="card hero" style="text-align:center;padding:40px 28px"><h2>Ready when you are</h2>
@@ -270,64 +263,150 @@ async function consultPage() {
   else box.innerHTML = `<div class="card">${empty("checkCircle", "Approved and sent to the pharmacist.")}</div>`;
 }
 
-function line(l, i) {
-  if (l.unclear) return `<div class="msg unclear" data-line="${i}">saaf nahi suna · tap to repeat${l.text ? ` (${esc(l.text)})` : ""}</div>`;
-  return `<div class="msg ${esc(l.speaker)}" data-line="${i}" data-flip="${esc(l.speaker)}" title="Tap if this was the other person" style="cursor:pointer"><small>${esc(l.speaker)}</small>${esc(l.text)}</div>`;
+/* Listening quality from what the AI actually understood in the last few clips, plus the mic level.
+   green: hearing clearly. yellow: some words unclear or too quiet. red: too noisy, AI can't hear. */
+function quality(results, quietFor) {
+  const recent = results.slice(-4);
+  const bad = recent.filter((r) => r).length;
+  if (recent.length && bad / recent.length >= 0.5) return ["red", "Too noisy, AI can't hear clearly. Please repeat that."];
+  if (bad) return ["yellow", "Some words were unclear. Speak a little closer."];
+  if (quietFor > 8) return ["yellow", "Very quiet. Speak a little louder."];
+  return ["green", "Hearing clearly"];
 }
 
 function recording(v, box) {
-  const on = Boolean(S.rec);
-  box.innerHTML = `<div class="card">
-    <div class="row"><button class="mic lg ${on ? "on" : ""}" id="r-mic">${icon("mic")}</button>
-      <div><b>${on ? "Listening" : "Tap the mic to listen"}</b> ${on ? '<span class="wave"><i></i><i></i><i></i><i></i><i></i></span>' : ""}
-      <div class="muted">${KEYS.speech_to_text ? "Groq Whisper, Hindi-English" : "Browser speech recognition (no key set)"}</div></div>
-      </div>
-    <div class="card-h" style="margin:18px 0 8px"><h2>Live transcript</h2><span class="muted" style="margin-left:auto">${v.transcript.length} lines</span></div>
-    <div class="transcript" id="r-lines">${v.transcript.map(line).join("") || empty("mic", "Nothing heard yet.")}</div>
-    <div class="row" style="margin-top:12px;flex-wrap:nowrap"><input id="r-type" placeholder="Or type a line and press Enter"><button class="btn ghost" id="r-add">Add</button></div>
-    <div class="row" style="margin-top:16px"><button class="btn sm ghost" id="r-demo">${icon("play")} Play demo conversation</button><span class="spacer"></span>
-      <button class="btn lg" id="r-end">${icon("clipboard")} End visit</button></div></div>`;
-  const add = async (text, unclear = false, voiceprint = null) => {
-    if (!text && !unclear) return;
-    await postLine(v.id, { speaker: "auto", text, unclear, voiceprint });
-    if (LAST_RX.test(text) && v.last) { toast("Reading the last prescription"); speak(v.last.items.map((i) => i.voice_line).join(" ")); }
-    recording(Object.assign(await api("GET", `/api/visits/${v.id}`), { last: v.last }), box);
+  const L = S.listen || (S.listen = { visit: v.id, results: [], lines: v.transcript.length, started: null, quietSince: Date.now(), pcm: [], samples: 0 });
+  if (L.visit !== v.id) Object.assign(L, { visit: v.id, results: [], lines: v.transcript.length, started: null, pcm: [], samples: 0 });
+  box.innerHTML = `<div class="card listen idle" id="r-card">
+    <button class="orb" id="r-orb" aria-label="Start or pause listening">
+      <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
+      <span class="core">${icon("mic")}</span></button>
+    <div class="bars" id="r-bars">${"<i></i>".repeat(28)}</div>
+    <div class="q-label"><span class="dot"></span><b id="r-q">Tap the mic to start</b></div>
+    <div class="muted" id="r-sub">Talk to the patient as you normally would.</div>
+    <div class="row" style="justify-content:center;margin-top:22px">
+      <button class="btn lg" id="r-end" ${L.lines ? "" : "disabled"}>${icon("check")} Done conversation</button></div>
+    <div class="row" style="justify-content:center;margin-top:14px">
+      <label class="btn sm ghost" style="margin:0;cursor:pointer">${icon("send")} Upload recording
+        <input type="file" id="r-file" accept="audio/*,.mp3,.m4a,.wav,.webm,.ogg,.aac" hidden></label>
+      <button class="btn sm ghost" id="r-paste">${icon("clipboard")} Paste text</button>
+      <button class="btn sm ghost" id="r-demo">${icon("play")} Play demo conversation</button></div>
+    <div id="r-paste-box" hidden style="margin-top:14px;text-align:left">
+      <textarea id="r-text" rows="5" placeholder="Paste or type the conversation. One sentence per line works best."
+        style="width:100%;border:1px solid var(--line);border-radius:11px;padding:10px 12px;font:inherit"></textarea>
+      <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn sm" id="r-paste-add">Add</button></div></div>
+  </div>`;
+  const card = $("#r-card");
+  const bars = $$("#r-bars i");
+  let meter = null;
+  let timer = null;
+
+  const paint = () => {
+    const quiet = (Date.now() - L.quietSince) / 1000;
+    const [q, msg] = S.rec ? quality(L.results, quiet) : ["idle", L.lines ? "Paused. Tap the mic to continue." : "Tap the mic to start"];
+    card.className = `card listen q-${q} ${S.rec ? "on" : "idle"}`;
+    $("#r-q").textContent = msg;
+    const secs = L.started ? Math.floor((Date.now() - L.started) / 1000) : 0;
+    const clock = `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
+    $("#r-sub").textContent = S.rec || L.lines ? `${clock} · ${L.lines} thing${L.lines === 1 ? "" : "s"} heard` : "Talk to the patient as you normally would.";
+    $("#r-end").disabled = !L.lines;
   };
-  $("#r-mic").onclick = () => {
-    if (S.rec) { S.rec(); S.rec = null; } else S.rec = startListening((text, unclear, vp) => add(text, unclear, vp));
-    recording(v, box);
+
+  const heard = async (text, unclear = false, voiceprint = null, t0 = null, t1 = null) => {
+    L.results.push(Boolean(unclear));
+    if (text || unclear) {
+      await postLine(v.id, { speaker: "auto", text, unclear, voiceprint, t0, t1 });
+      L.lines += 1;
+    }
+    if (LAST_RX.test(text || "") && v.last) { toast("Reading the last prescription"); speak(v.last.items.map((i) => i.voice_line).join(" ")); }
+    paint();
   };
-  $$(".msg[data-flip]", box).forEach((el) => (el.onclick = async () => {
-    const to = el.dataset.flip === "Doctor" ? "Patient" : "Doctor";
-    await api("PATCH", `/api/visits/${v.id}/lines/${el.dataset.line}`, { speaker: to });
-    recording(Object.assign(await api("GET", `/api/visits/${v.id}`), { last: v.last }), box);
-  }));
-  $("#r-add").onclick = () => { const t = $("#r-type").value.trim(); $("#r-type").value = ""; add(t); };
-  $("#r-type").onkeydown = (e) => e.key === "Enter" && $("#r-add").click();
-  $$(".msg.unclear", box).forEach((el) => (el.onclick = async () => {
-    const fix = window.prompt("Say or type that part again:");
-    if (fix === null) return;
-    await api("PATCH", `/api/visits/${v.id}/lines/${el.dataset.line}`, fix.trim() ? { text: fix } : { delete: true });
-    consultPage();
-  }));
-  $("#r-demo").onclick = async () => {
-    // Sent without labels, so the demo shows automatic speaker detection.
-    for (const [, text] of await api("GET", "/api/demo-script")) await api("POST", `/api/visits/${v.id}/lines`, { speaker: "auto", text });
-    consultPage();
-  };
-  $("#r-end").onclick = async () => {
+
+  const stop = () => {
     if (S.rec) { S.rec(); S.rec = null; }
+    if (meter) { meter(); meter = null; }
+    clearInterval(timer);
+    bars.forEach((b) => (b.style.height = "4px"));
+    $(".core", card).style.transform = "";
+    paint();
+  };
+
+  $("#r-orb").onclick = () => {
+    if (S.rec) return stop();
+    L.started = L.started || Date.now();
+    L.quietSince = Date.now();
+    const listen = startListening((text, unclear, vp, t0, t1) => heard(text, unclear, vp, t0, t1), {
+      offset: L.samples,
+      onPcm: (buf) => { L.pcm.push(buf); L.samples += buf.length; },
+    });
+    meter = micMeter((level, freqs) => {
+      $(".core", card).style.transform = `scale(${1 + Math.min(level * 7, 0.45)})`;
+      bars.forEach((b, i) => (b.style.height = `${4 + (freqs[i * 2] || 0) / 6}px`));
+      if (level > 0.02) L.quietSince = Date.now();
+    });
+    S.rec = () => { listen(); if (meter) { meter(); meter = null; } clearInterval(timer); };
+    timer = setInterval(paint, 1000);
+    paint();
+  };
+
+  $("#r-file").onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > 24 * 1024 * 1024) return toast("File is too big. Keep it under 24 MB.");
+    toast("Transcribing the recording...", 60000);
+    try {
+      const fd = new FormData();
+      fd.append("audio", file, file.name);
+      const r = await api("POST", "/api/speech/whole", fd);
+      for (const s of r.segments) await heard(s.text, s.unclear);
+      toast(r.segments.length ? `Recording added: ${r.segments.length} sentences. Tap Done conversation.` : "Could not hear anything clear in that file.");
+    } catch (err) {
+      toast(err.status === 503 ? "Speech-to-text is not available (no key). Use Paste text instead." : err.message);
+    }
+  };
+  $("#r-paste").onclick = () => { const box = $("#r-paste-box"); box.hidden = !box.hidden; if (!box.hidden) $("#r-text").focus(); };
+  $("#r-paste-add").onclick = async () => {
+    const lines = $("#r-text").value.split(/\n+/).map((s) => s.trim()).filter(Boolean);
+    for (const line of lines) await heard(line);
+    $("#r-text").value = "";
+    $("#r-paste-box").hidden = true;
+    if (lines.length) toast(`${lines.length} line${lines.length > 1 ? "s" : ""} added. Tap Done conversation.`);
+  };
+  $("#r-demo").onclick = async () => {
+    const b = $("#r-demo");
+    b.disabled = true;
+    for (const [, text] of await api("GET", "/api/demo-script")) await heard(text);
+    b.disabled = false;
+    toast("Demo conversation heard. Tap Done conversation.");
+  };
+
+  $("#r-end").onclick = async () => {
+    stop();
     const b = $("#r-end");
     b.disabled = true;
-    b.textContent = "Drafting the parchi...";
+    if (L.pcm.length && KEYS.speech_to_text) {
+      b.textContent = "Listening to the full recording again...";
+      const n = L.pcm.reduce((a, c) => a + c.length, 0);
+      if (n * 2 < 24 * 1024 * 1024) {
+        const all = new Float32Array(n);
+        let o = 0;
+        for (const c of L.pcm) { all.set(c, o); o += c.length; }
+        const fd = new FormData();
+        fd.append("audio", wavBlob(all, 16000), "visit.wav");
+        try { await api("POST", `/api/speech/final/${v.id}`, fd); } catch { /* keep the live clips */ }
+      }
+      L.pcm = [];
+    }
+    b.textContent = "Writing the parchi...";
     try {
       const d = await api("POST", `/api/visits/${v.id}/end`);
-      toast(d.provider === "groq" ? "Drafted by Groq, checked against your shelf" : "Drafted by the rule parser (no AI key), checked against your shelf");
+      toast(d.provider === "groq" ? "Draft ready. Checked against your shelf." : "Draft ready (rule parser, no AI key). Checked against your shelf.");
     } catch (e) { toast(e.message); }
+    S.listen = null;
     consultPage();
   };
-  const t = $("#r-lines");
-  t.scrollTop = t.scrollHeight;
+  paint();
 }
 
 async function draft(v, box) {
@@ -335,7 +414,7 @@ async function draft(v, box) {
   const blocked = v.items.some((i) => i.status !== "green");
   const tally = ["green", "yellow", "red"].map((s) => [s, v.items.filter((i) => i.status === s).length]).filter(([, n]) => n);
   box.innerHTML = `<div class="card">
-    <div class="card-h"><h2>Draft prescription</h2>${v.voices ? `<span class="badge blue">${v.voices} voice${v.voices > 1 ? "s" : ""} heard</span>` : ""}${tally.map(([s, n]) => `<span class="badge ${s}">${n} ${s}</span>`).join("")}</div>
+    <div class="card-h"><h2>Draft prescription</h2><button class="btn sm ghost" id="d-more" style="margin-left:auto">${icon("mic")} Record more</button>${v.voices ? `<span class="badge blue">${v.voices} voice${v.voices > 1 ? "s" : ""} heard</span>` : ""}${tally.map(([s, n]) => `<span class="badge ${s}">${n} ${s}</span>`).join("")}</div>
     <div class="grid g-2" style="gap:10px;margin-bottom:14px">
       <div><div class="muted">Complaints</div><b>${esc(v.complaints || "–")}</b></div>
       <div><div class="muted">Findings</div><b>${esc(v.findings || "–")}</b>${v.diagnosis ? `<div class="muted">Diagnosis: ${esc(v.diagnosis)}</div>` : ""}</div></div>
@@ -351,6 +430,9 @@ async function draft(v, box) {
   $$("[data-field]", box).forEach((el) => (el.onchange = () => patch(el.dataset.item, { [el.dataset.field]: el.dataset.field === "days" ? (el.value ? Number(el.value) : null) : el.value || null })));
   $$("[data-del]", box).forEach((b) => (b.onclick = async () => draft(await api("DELETE", `/api/visits/${v.id}/items/${b.dataset.del}`), box)));
   $("#d-add").onchange = async (e) => { if (e.target.value) draft(await api("POST", `/api/visits/${v.id}/items`, { medicine_id: Number(e.target.value) }), box); };
+  $("#d-more").onclick = async () => {
+    try { await api("POST", `/api/visits/${v.id}/start`); S.listen = null; consultPage(); } catch (e) { toast(e.message); }
+  };
   $("#d-ok").onclick = async () => {
     try { await api("POST", `/api/visits/${v.id}/approve`); toast("Approved and sent to the pharmacist"); S.visitId = null; go("consult"); } catch (e) { toast(e.message); }
   };
@@ -361,7 +443,7 @@ function rxRow(i) {
   const sel = (field, opts, val) => `<select data-item="${i.id}" data-field="${field}" class="${val ? "" : "missing"}"><option value="">${field}?</option>${opts.map((o) => `<option ${o === val ? "selected" : ""}>${o}</option>`).join("")}</select>`;
   return `<div class="rx ${i.status}">
     <div class="row" style="flex-wrap:nowrap">${medPhoto(i)}<div style="min-width:0"><div class="name">${esc(name)}</div>
-      ${i.heard && i.heard.toLowerCase() !== name.toLowerCase() ? `<div class="heard">Heard: "${esc(i.heard)}"</div>` : ""}
+      ${i.evidence ? `<div class="heard">Heard: "${esc(i.evidence)}"</div>` : i.heard && i.heard.toLowerCase() !== name.toLowerCase() ? `<div class="heard">Heard: "${esc(i.heard)}"</div>` : ""}
       ${i.flag_reason ? `<div class="flag">${esc(i.flag_reason)}</div>` : ""}</div>
       <span class="spacer"></span><span class="badge ${i.status}">${i.status}</span><button class="icon-btn" data-del="${i.id}" title="Remove">${icon("x")}</button></div>
     ${i.status === "yellow" && !i.medicine_id && i.options.length ? `<div class="row" style="margin-top:10px"><span class="muted">Which one?</span>${i.options.map((o) => `<button class="opt" data-item="${i.id}" data-opt="${o.medicine_id}">${esc(o.brand)}</button>`).join("")}</div>` : ""}

@@ -103,6 +103,7 @@ class RawItem:
     days: int | None
     outside: bool = False  # a known brand that is not on this shelf
     doubt: str | None = None  # two readings disagree: the doctor must look
+    evidence: str | None = None  # the words actually heard for this medicine
 
 
 @dataclass
@@ -142,6 +143,37 @@ def mentions(text: str, match: Callable[[str], Match]) -> list[tuple[int, int, s
     return sorted(chosen)
 
 
+DOSE_CRITICAL = {
+    "subah",
+    "shaam",
+    "raat",
+    "dopahar",
+    "teeno",
+    "din",
+    "hafte",
+    "hafta",
+    "teen",
+    "chaar",
+    "paanch",
+    "chhe",
+    "saat",
+    "aath",
+    "das",
+}
+
+
+def repair_note(changed: list[tuple[str, str]], said: str = "", fixed: str = "") -> str | None:
+    """Flag a repair only when it changed the dose or the days that were read."""
+    changed = [(a, b) for a, b in changed if b in DOSE_CRITICAL]
+    if not changed:
+        return None
+    before, after = dose_parser.parse(said), dose_parser.parse(fixed)
+    if said and (before.dose, before.days) == (after.dose, after.days):
+        return None
+    pairs = ", ".join(f'"{a}" as "{b}"' for a, b in changed[:2])
+    return f"Check dose: read {pairs}"
+
+
 def extract(lines: list[dict], match: Callable[[str], Match]) -> RawDraft:
     draft = RawDraft()
     complaints: list[str] = []
@@ -162,12 +194,22 @@ def extract(lines: list[dict], match: Callable[[str], Match]) -> RawDraft:
         for k, (start, _end, heard, outside) in enumerate(spans):
             stop = spans[k + 1][0] if k + 1 < len(spans) else len(toks)
             said = " ".join(toks[start:stop])
-            d = dose_parser.parse(said)
-            doubt = (
-                "Check dose: a word after it was unclear" if dose_parser.uncertain(said) else None
+            fixed, changed = dose_parser.repair(said)
+            d = dose_parser.parse(fixed)
+            doubt = repair_note(changed, said, fixed) or (
+                "Check dose: a word after it was unclear" if dose_parser.uncertain(fixed) else None
             )
             draft.items.append(
-                RawItem(heard.title(), idx, d.dose, d.timing, d.days, outside, doubt=doubt)
+                RawItem(
+                    heard.title(),
+                    idx,
+                    d.dose,
+                    d.timing,
+                    d.days,
+                    outside,
+                    doubt=doubt,
+                    evidence=said,
+                )
             )
     draft.complaints = "; ".join(complaints[:2])[:200] or None
     draft.findings = ", ".join(findings) or None
@@ -207,5 +249,6 @@ def guess_speaker(text: str, previous: str | None, match: Callable[[str], Match]
         return "Doctor"
     if score < 0:
         return "Patient"
-    # No clear cue: in a consultation the turn usually passes to the other person.
-    return "Patient" if previous == "Doctor" else "Doctor"
+    # No clear cue: assume the same person is still talking. Guessing a switch split a single
+    # speaker into Doctor/Patient/Doctor (seen live).
+    return previous or "Doctor"

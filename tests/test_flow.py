@@ -130,3 +130,28 @@ def test_pharmacist_phrases(client):
     r = client.post("/api/pharmacy/command", json={"text": "kal dekhenge"}).json()
     assert r["action"] is None
     assert r["message"] == "samjha nahi, dobara boliye"
+
+
+def test_final_transcript_keeps_voice_hints_from_live_clips(client):
+    from app.modules.visits import service
+
+    r = client.post("/api/patients/register", json={"phone": "9876500002"}).json()
+    vid = client.post(f"/api/patients/{r['patient']['id']}/queue").json()["id"]
+    client.post(f"/api/visits/{vid}/start")
+    doc, pat = [1.0, 0.0, 0.1], [0.0, 1.0, 0.1]
+    client.post(
+        f"/api/visits/{vid}/lines", json={"text": "kya hua", "voiceprint": doc, "t0": 0, "t1": 4}
+    )
+    client.post(
+        f"/api/visits/{vid}/lines", json={"text": "bukhar", "voiceprint": pat, "t0": 4, "t1": 9}
+    )
+    segments = [
+        {"start": 0.5, "end": 3.5, "text": "Haan bataiye, kya hua?", "unclear": False},
+        {"start": 4.5, "end": 8.5, "text": "Mujhe do din se bukhar hai", "unclear": False},
+    ]
+    with db.session() as conn:
+        assert service.use_final_transcript(conn, vid, segments) == 2
+        lines = service._raw_lines(conn, vid)
+    assert [ln["text"] for ln in lines] == ["Haan bataiye, kya hua?", "Mujhe do din se bukhar hai"]
+    assert lines[0]["vp"] == doc and lines[1]["vp"] == pat
+    assert [ln["speaker"] for ln in lines] == ["Doctor", "Patient"]

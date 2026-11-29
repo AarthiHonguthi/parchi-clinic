@@ -18,7 +18,11 @@ TIMING_CODES = {"after food", "before food", "empty stomach", "at bedtime"}
 DOSE_RE = re.compile(r"^([01]-[01]-[01]|SOS)$")
 
 SYSTEM = """Turn a Hindi-English doctor-patient talk from a small Indian clinic into JSON.
-Lines are numbered and may be mislabelled. Return exactly:
+Lines are numbered, in order. Each has a best guess of who said it ("likely Doctor" or
+"likely Patient", from the voice and the words); a "voice N" tag means lines with the same number
+came from the same voice. Keep the guess unless the content clearly shows the other person said
+it (the doctor asks, examines and prescribes; the patient describes problems and past medicines).
+Return exactly:
 {"speakers": [{"i": 0, "speaker": "Doctor" or "Patient"}],
  "complaints": string or null, "findings": string or null,
  "diagnosis": string or null (ONLY if the doctor clearly named one),
@@ -50,7 +54,10 @@ def _own_words(text: str, heard: str, match) -> tuple[str, bool]:
 
 def _llm(lines: list[dict], hint: list[str], match) -> RawDraft:
     numbered = "\n".join(
-        f"{i}. [{ln.get('speaker', 'Doctor')}] {ln.get('text', '')}" for i, ln in enumerate(lines)
+        f"{i}. [likely {ln.get('speaker', 'Doctor')}"
+        f"{', voice ' + str(ln['voice']) if ln.get('voice') else ''}] {ln.get('text', '')}"
+        for i, ln in enumerate(lines)
+        if not ln.get("unclear")
     )
     out = groq.chat_json(
         SYSTEM,
@@ -60,8 +67,6 @@ def _llm(lines: list[dict], hint: list[str], match) -> RawDraft:
         s.get("i"): s.get("speaker") for s in out.get("speakers") or [] if isinstance(s, dict)
     }
     for i, ln in enumerate(lines):
-        if ln.get("by") == "voice":
-            continue  # who spoke was decided from the voice, not the words
         if speakers.get(i) in ("Doctor", "Patient"):
             ln["speaker"] = speakers[i]
     draft = RawDraft(
@@ -93,7 +98,8 @@ def _llm(lines: list[dict], hint: list[str], match) -> RawDraft:
             said, shared = _own_words(lines[line]["text"], heard, match)
         # Words actually spoken after this medicine's name win. When one sentence names several
         # medicines, never take the model's value: it can borrow the neighbour's dose (seen live).
-        spoken = dose_parser.parse(said)
+        fixed, changed = dose_parser.repair(said)
+        spoken = dose_parser.parse(fixed)
         llm_dose = (
             it.get("dose")
             if isinstance(it.get("dose"), str) and DOSE_RE.match(it["dose"])
@@ -114,9 +120,12 @@ def _llm(lines: list[dict], hint: list[str], match) -> RawDraft:
             if a and b and a != b
         ]
         doubt = f"Check {' and '.join(doubts)}: heard two ways" if doubts else None
-        if not doubt and dose_parser.uncertain(said):
+        doubt = doubt or rules.repair_note(changed, said, fixed)
+        if not doubt and dose_parser.uncertain(fixed):
             doubt = "Check dose: a word after it was unclear"
-        draft.items.append(RawItem(heard, line or 0, dose, timing, days, doubt=doubt))
+        draft.items.append(
+            RawItem(heard, line or 0, dose, timing, days, doubt=doubt, evidence=said or None)
+        )
     return draft
 
 
@@ -147,11 +156,32 @@ def check(
 
 def build(conn: sqlite3.Connection, lines: list[dict]) -> tuple[dict, str, str]:
     """Returns (draft, provider, raw_json). Lines are updated in place with corrected speakers."""
+    by_rules = rules.extract([dict(ln) for ln in lines], shelf.name_matcher(conn))
     try:
         raw = _llm(lines, shelf.names_for_hint(conn), shelf.name_matcher(conn))
         provider = "groq"
+        # The model sometimes skips a medicine the doctor clearly said (seen live: "sets in",
+        # "Azee thral"). Anything the shelf matcher finds in the doctor's lines that the model
+        # missed is added; the doctor still verifies every row before approving.
+        match = shelf.name_matcher(conn)
+        have = {match(i.heard).medicine_id or shelf.normalise(i.heard) for i in raw.items}
+        missed = [
+            i
+            for i in by_rules.items
+            if (match(i.heard).medicine_id or shelf.normalise(i.heard)) not in have
+        ]
+        if missed:
+            raw.items += missed
+            added = {shelf.normalise(i.heard) for i in missed}
+            raw.patient_mentioned = [
+                p for p in raw.patient_mentioned if shelf.normalise(p) not in added
+            ]
+            provider = "groq+rules"
+        for name in by_rules.patient_mentioned:
+            if name not in raw.patient_mentioned:
+                raw.patient_mentioned.append(name)
     except ProviderUnavailable:
-        raw = rules.extract(lines, shelf.name_matcher(conn))
+        raw = by_rules
         provider = "rules"
     match = shelf.name_matcher(conn)
     items = []
@@ -166,6 +196,7 @@ def build(conn: sqlite3.Connection, lines: list[dict]) -> tuple[dict, str, str]:
         items.append(
             {
                 "heard": it.heard,
+                "evidence": it.evidence,
                 "medicine_id": medicine_id,
                 "status": status,
                 "flag_reason": flag,

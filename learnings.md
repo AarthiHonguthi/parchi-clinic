@@ -75,3 +75,8 @@ medicine that isn't on the shelf.
 **Context:** live run: Whisper turned "subah shaam" into "subah jam"; both the rule parser and the LLM read 1-0-0 and the row was green.
 **Decision / Learning:** two guards. If the LLM and the spoken words disagree on dose or days, the row is yellow. If a one-slot dose word ("subah") is followed by an unknown word, the row is yellow ("Check dose: a word after it was unclear").
 **Do / Don't:** never let a row go green on partial evidence; yellow costs the doctor one tap, a wrong dose costs much more.
+
+## 2026-11-29: Competitor code review, and what we changed because of it
+**Context:** read the code of bharat-doctor, voiceopd, voicerx, rxease. None separates speakers by voice; bharat-doctor grounds every field in a transcript quote and admits it never tested real voices. None ties the prescription to real stock.
+**Decision / Learning:** (1) at Done conversation the whole recording is transcribed again on `whisper-large-v3` and replaces the 6 s clip text; live test: "subah shaam" heard right where clips gave "subah jam". (2) live clips cut at pauses (4 to 12 s), silence not sent. (3) near-miss dose words repaired ("jam" to "shaam", "teem" to "teen"), flagged only when the repair changes dose or days. (4) each row shows the words heard for it. Also: Whisper can merge two speakers into one sentence, so clear prescription words now beat the voice label (Azithral had gone to "patient mentioned"). The LLM sometimes skips a medicine; anything the shelf matcher finds in doctor lines is added.
+**Do / Don't:** record 8 to 10 real Hinglish consults and report medicine and dose accuracy; nobody else has real-voice numbers. The "voices heard" count after the final pass can vary between runs; treat it as a hint.
