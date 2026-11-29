@@ -493,3 +493,14 @@ tr.real td:first-child { box-shadow: inset 3px 0 0 #2ab3c8; }
 .rx .days span { display: grid; place-items: center; padding: 0 10px; color: var(--muted); font-size: 12.5px; background: var(--grey-soft); border-left: 1px solid var(--line); }
 .rx .qty { color: var(--muted); font-size: 13px; white-space: nowrap; }
 @media (max-width: 760px) { .rx .fields { grid-template-columns: 1fr 1fr; } .rx .qty { grid-column: span 2; } }
+
+/* Amount per dose is one dropdown; no quantity text on the draft row. */
+.rx .fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 120px 112px; }
+@media (max-width: 760px) { .rx .fields { grid-template-columns: 1fr 1fr; } }
+
+/* "+ Add a medicine" is a search box with the same dropdown as the name picker. */
+.add-combo { width: min(360px, 100%); }
+.add-combo .combo-ic { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.add-combo .combo-ic svg.i { width: 16px; height: 16px; }
+.add-combo input { width: 100%; padding-left: 36px; }
+.add-combo .combo-menu { top: auto; bottom: calc(100% + 6px); }  /* opens upward: it sits at the bottom of the draft */

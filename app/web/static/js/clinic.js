@@ -649,8 +649,9 @@ async function draft(v, box) {
         <button class="btn ghost" id="d-check">Check</button></div>
       <div id="d-plan"></div>
     </div>
-    <div class="row" style="margin-top:6px;flex-wrap:nowrap"><select id="d-add" style="max-width:320px"><option value="">+ Add a medicine from the shelf</option>
-      ${S.shelf.map((m) => `<option value="${m.id}">${esc(m.brand)} (${m.stock} in stock)</option>`).join("")}</select>
+    <div class="row" style="margin-top:6px;flex-wrap:nowrap"><div class="combo add-combo">
+      <span class="combo-ic">${icon("pill")}</span><input id="d-add" placeholder="+ Add a medicine: type a name" autocomplete="off">
+      <div class="combo-menu" hidden></div></div>
       <span class="spacer"></span><button class="btn lg" id="d-ok" ${blocked || !v.items.length ? "disabled" : ""}>${icon("check")} Approve and send</button></div>
     ${blocked ? '<p class="muted" style="text-align:right;margin:8px 0 0">Fix the yellow and red rows first. The server will not accept approval before that.</p>' : ""}
   </div>`;
@@ -660,13 +661,19 @@ async function draft(v, box) {
   $$("[data-field]", box).forEach((el) => (el.onchange = () => {
     const f = el.dataset.field;
     const change = { [f]: numeric.has(f) ? (el.value ? Number(el.value) : null) : el.value || null };
-    // Switching tab and ml keeps the number typed next to it.
-    if (f === "unit") { const a = $(`[data-field="amount"][data-item="${el.dataset.item}"]`, box); change.amount = a && a.value ? Number(a.value) : null; }
+    if (f === "per_dose") {
+      if (!el.value) return;
+      const [n, u] = el.value.split("|");
+      return patch(el.dataset.item, { amount: Number(n), unit: u });
+    }
     patch(el.dataset.item, change);
   }));
   $$("[data-del]", box).forEach((b) => (b.onclick = async () => draft(await api("DELETE", `/api/visits/${v.id}/items/${b.dataset.del}`), box)));
   $$("[data-rename]", box).forEach((b) => (b.onclick = () => renameRow(b, v, box, patch)));
-  $("#d-add").onchange = async (e) => { if (e.target.value) draft(await api("POST", `/api/visits/${v.id}/items`, { medicine_id: Number(e.target.value) }), box); };
+  medicineSearch($("#d-add"), $(".add-combo .combo-menu", box), async (opt) => {
+    const id = await shelfMedicineId(opt);
+    if (id) draft(await api("POST", `/api/visits/${v.id}/items`, { medicine_id: id }), box);
+  }, { openOnFocus: true });
   $("#d-more").onclick = async () => {
     try { await api("POST", `/api/visits/${v.id}/start`); S.listen = null; consultPage(); } catch (e) { toast(e.message); }
   };
@@ -702,29 +709,25 @@ function shelfSuggest(q) {
     .map((x) => x.m);
 }
 
-function renameRow(btn, v, box, patch) {
-  const itemId = btn.dataset.rename;
-  const wrap = document.createElement("div");
-  wrap.className = "combo";
-  wrap.innerHTML = `<input class="combo-in" value="${esc(btn.dataset.heard)}" placeholder="Type a medicine name" autocomplete="off">
-    <div class="combo-menu" role="listbox"></div>`;
-  btn.replaceWith(wrap);
-  const input = $("input", wrap);
-  const menu = $(".combo-menu", wrap);
+/* A shelf medicine id for a picked option, adding a new zero-stock medicine when needed. */
+async function shelfMedicineId(opt) {
+  if (!opt) return null;
+  if (opt.id) return opt.id;
+  try {
+    const form = /syrup|syp/i.test(opt.name) ? "syrup" : /cap/i.test(opt.name) ? "capsule" : "tablet";
+    const m = await api("POST", "/api/shelf/medicines", { brand: opt.name, form });
+    S.shelf = await api("GET", "/api/shelf");
+    toast(`${m.brand} added to the shelf with 0 stock. The pharmacist will see it as "to order".`);
+    return m.id;
+  } catch (e) { toast(e.message); return null; }
+}
+
+/* Type-to-search over the shelf: spelling-tolerant, arrow keys, Enter, Esc. The last option adds a
+   medicine the shelf does not have yet. */
+function medicineSearch(input, menu, onPick, { openOnFocus = false, onCancel = null } = {}) {
   let options = [];
   let at = 0;
-
-  const choose = async (opt) => {
-    if (!opt) return;
-    if (opt.id) return patch(itemId, { medicine_id: opt.id });
-    try {
-      const form = /syrup|syp/i.test(opt.name) ? "syrup" : /cap/i.test(opt.name) ? "capsule" : "tablet";
-      const m = await api("POST", "/api/shelf/medicines", { brand: opt.name, form });
-      S.shelf = await api("GET", "/api/shelf");
-      toast(`${m.brand} added to the shelf with 0 stock. The pharmacist will see it as "to order".`);
-      patch(itemId, { medicine_id: m.id });
-    } catch (e) { toast(e.message); }
-  };
+  const close = () => { menu.hidden = true; };
   const render = () => {
     const q = input.value.trim();
     const found = shelfSuggest(q);
@@ -735,16 +738,37 @@ function renameRow(btn, v, box, patch) {
     menu.innerHTML = options.map((o, k) => `<button type="button" class="combo-opt ${k === at ? "on" : ""} ${o.id ? "" : "add"}" data-k="${k}">
       <b>${o.id ? "" : "+ Add "}${esc(o.name)}</b><span>${esc(o.note)}</span></button>`).join("")
       || '<div class="combo-empty">Type a name</div>';
-    $$(".combo-opt", menu).forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); choose(options[Number(b.dataset.k)]); }));
+    $$(".combo-opt", menu).forEach((b) => (b.onmousedown = (e) => { e.preventDefault(); pick(options[Number(b.dataset.k)]); }));
+    menu.hidden = false;
   };
+  const pick = (opt) => { if (opt) { close(); onPick(opt); } };
   input.oninput = () => { at = 0; render(); };
   input.onkeydown = (e) => {
-    if (e.key === "ArrowDown") { at = Math.min(at + 1, options.length - 1); render(); e.preventDefault(); }
+    if (e.key === "ArrowDown") { if (menu.hidden) render(); at = Math.min(at + 1, options.length - 1); render(); e.preventDefault(); }
     else if (e.key === "ArrowUp") { at = Math.max(at - 1, 0); render(); e.preventDefault(); }
-    else if (e.key === "Enter") { e.preventDefault(); choose(options[at]); }
-    else if (e.key === "Escape") draft(v, box);
+    else if (e.key === "Enter") { e.preventDefault(); pick(options[at]); }
+    else if (e.key === "Escape") { close(); if (onCancel) onCancel(); }
   };
-  input.onblur = () => setTimeout(() => { if (document.body.contains(wrap)) draft(v, box); }, 150);
+  if (openOnFocus) input.onfocus = render;
+  input.onblur = () => setTimeout(() => { close(); if (onCancel) onCancel(); }, 150);
+  return render;
+}
+
+function renameRow(btn, v, box, patch) {
+  const itemId = btn.dataset.rename;
+  const wrap = document.createElement("div");
+  wrap.className = "combo";
+  wrap.innerHTML = `<input class="combo-in" value="${esc(btn.dataset.heard)}" placeholder="Type a medicine name" autocomplete="off">
+    <div class="combo-menu" role="listbox"></div>`;
+  btn.replaceWith(wrap);
+  const input = $("input", wrap);
+  let done = false;
+  const render = medicineSearch(input, $(".combo-menu", wrap), async (opt) => {
+    done = true;
+    const id = await shelfMedicineId(opt);
+    if (id) patch(itemId, { medicine_id: id });
+    else draft(v, box);
+  }, { onCancel: () => { if (!done && document.body.contains(wrap)) draft(v, box); } });
   input.focus();
   input.select();
   render();
@@ -761,25 +785,26 @@ function rxRow(i) {
     ${i.status === "yellow" && !i.medicine_id && i.options.length ? `<div class="row" style="margin-top:10px"><span class="muted">Which one?</span>${i.options.map((o) => `<button class="opt" data-item="${i.id}" data-opt="${o.medicine_id}">${esc(o.brand)}</button>`).join("")}</div>` : ""}
     <div class="fields">${sel("dose", DOSES, i.dose)}${sel("timing", TIMINGS, i.timing)}
       ${amountField(i)}
-      <label class="days ${i.days ? "" : "missing"}"><input type="number" min="1" max="365" data-item="${i.id}" data-field="days" value="${i.days ?? ""}" placeholder="?"><span>days</span></label>
-      <span class="qty">${qtyText(i)}</span></div></div>`;
+      <label class="days ${i.days ? "" : "missing"}"><input type="number" min="1" max="365" data-item="${i.id}" data-field="days" value="${i.days ?? ""}" placeholder="?"><span>days</span></label></div></div>`;
 }
 
-/* Per dose: tablets by count, syrups in ml. A syrup with no ml is marked missing, never guessed. */
+/* Per dose, one dropdown: tablets for tablets, ml for syrups, both when the form is unknown.
+   A syrup with nothing picked is marked missing, never guessed. */
+const TAB_STEPS = [0.5, 1, 1.5, 2, 3];
+const ML_STEPS = [2.5, 5, 7.5, 10, 15, 20];
+const amountLabel = (n, unit) => (unit === "ml" ? `${n} ml` : `${{ 0.5: "½", 1.5: "1½" }[n] || n} tab`);
+
 function amountField(i) {
   const liquid = i.form === "syrup";
   const unit = i.unit || (liquid ? "ml" : "tab");
-  const val = i.amount ?? (unit === "tab" ? 1 : "");
-  const miss = unit === "ml" && !i.amount;
-  return `<div class="amt ${miss ? "missing" : ""}" title="How much each time">
-    <input type="number" min="0.5" max="100" step="0.5" data-item="${i.id}" data-field="amount" value="${val}" placeholder="?">
-    <select data-item="${i.id}" data-field="unit" class="unit"><option value="tab" ${unit === "tab" ? "selected" : ""}>tab</option><option value="ml" ${unit === "ml" ? "selected" : ""}>ml</option></select></div>`;
-}
-
-function qtyText(i) {
-  if (i.qty == null) return "Qty ?";
-  if (i.form === "syrup") return `${i.qty} bottle${i.qty > 1 ? "s" : ""}`;
-  return `Qty ${i.qty} tab`;
+  const amount = i.amount ?? (unit === "tab" ? 1 : null);
+  const groups = !i.medicine_id ? [["tab", TAB_STEPS], ["ml", ML_STEPS]] : liquid ? [["ml", ML_STEPS]] : [["tab", TAB_STEPS]];
+  const opts = groups.flatMap(([u, steps]) => {
+    const list = amount && u === unit && !steps.includes(amount) ? [...steps, amount].sort((a, b) => a - b) : steps;
+    return list.map((n) => `<option value="${n}|${u}" ${n === amount && u === unit ? "selected" : ""}>${amountLabel(n, u)}</option>`);
+  }).join("");
+  return `<select data-item="${i.id}" data-field="per_dose" class="per-dose ${amount ? "" : "missing"}" title="How much each time">
+    ${amount ? "" : `<option value="" selected>${unit === "ml" ? "ml?" : "amount?"}</option>`}${opts}</select>`;
 }
 
 // ---------- pharmacist ----------
