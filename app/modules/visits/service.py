@@ -108,7 +108,10 @@ def visit(conn: sqlite3.Connection, visit_id: int) -> dict:
     if not row:
         raise VisitError("visit not found", 404)
     v = dict(row)
-    v["transcript"] = json.loads(v["transcript"])
+    v["transcript"] = [
+        {k: val for k, val in ln.items() if k != "vp"} | {"has_voice": "vp" in ln}
+        for ln in json.loads(v["transcript"])
+    ]
     v["patient_mentioned"] = json.loads(v["patient_mentioned"])
     v["items"] = items(conn, visit_id)
     v["patient"] = patient(conn, v["patient_id"])
@@ -155,6 +158,11 @@ def queue(conn: sqlite3.Connection) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def _raw_lines(conn: sqlite3.Connection, visit_id: int) -> list[dict]:
+    row = conn.execute("SELECT transcript FROM visit WHERE id = ?", (visit_id,)).fetchone()
+    return json.loads(row["transcript"])
+
+
 def _require(v: dict, *states: str) -> None:
     if v["state"] not in states:
         raise VisitError(f"Visit is {v['state']}, expected {' or '.join(states)}", 409)
@@ -170,7 +178,12 @@ def start(conn: sqlite3.Connection, visit_id: int) -> dict:
 
 
 def add_line(
-    conn: sqlite3.Connection, visit_id: int, speaker: str, text: str, unclear: bool
+    conn: sqlite3.Connection,
+    visit_id: int,
+    speaker: str,
+    text: str,
+    unclear: bool,
+    voiceprint: list[float] | None = None,
 ) -> dict:
     v = visit(conn, visit_id)
     _require(v, "recording")
@@ -179,12 +192,16 @@ def add_line(
     if speaker not in ("Doctor", "Patient"):
         previous = v["transcript"][-1]["speaker"] if v["transcript"] else None
         speaker = extraction.guess_speaker(conn, text, previous)
-    lines = v["transcript"] + [{"speaker": speaker, "text": text.strip(), "unclear": unclear}]
+    line = {"speaker": speaker, "text": text.strip(), "unclear": unclear}
+    if voiceprint:
+        line["vp"] = voiceprint  # kept only until End visit, then deleted
+    lines = _raw_lines(conn, visit_id) + [line]
     conn.execute(
         "UPDATE visit SET transcript = ? WHERE id = ?",
         (json.dumps(lines, ensure_ascii=False), visit_id),
     )
-    return {"index": len(lines) - 1, "lines": lines}
+    shown = [{k: val for k, val in ln.items() if k != "vp"} for ln in lines]
+    return {"index": len(lines) - 1, "lines": shown}
 
 
 def edit_line(
@@ -197,7 +214,7 @@ def edit_line(
 ) -> list[dict]:
     v = visit(conn, visit_id)
     _require(v, "recording")
-    lines = v["transcript"]
+    lines = _raw_lines(conn, visit_id)
     if not 0 <= index < len(lines):
         raise VisitError("line not found", 404)
     if delete:
@@ -242,19 +259,21 @@ def _write_items(conn: sqlite3.Connection, visit_id: int, rows: list[dict]) -> N
 def end(conn: sqlite3.Connection, visit_id: int) -> dict:
     v = visit(conn, visit_id)
     _require(v, "recording")
-    lines = v["transcript"]
+    lines = _raw_lines(conn, visit_id)
+    voices = extraction.assign_voices(conn, lines)  # also deletes the voiceprints
     draft, provider, raw = extraction.build_draft(conn, lines)
     with transaction(conn):
         conn.execute(
             """UPDATE visit SET state = 'draft', transcript = ?, complaints = ?, findings = ?,
                diagnosis = ?,
-               patient_mentioned = ? WHERE id = ?""",
+               patient_mentioned = ?, voices = ? WHERE id = ?""",
             (
                 json.dumps(lines, ensure_ascii=False),
                 draft["complaints"],
                 draft["findings"],
                 draft["diagnosis"],
                 json.dumps(draft["patient_mentioned"], ensure_ascii=False),
+                voices,
                 visit_id,
             ),
         )
@@ -263,7 +282,7 @@ def end(conn: sqlite3.Connection, visit_id: int) -> dict:
             "INSERT INTO ai_draft (clinic_id, visit_id, provider, raw_json) VALUES (?,?,?,?)",
             (C, visit_id, provider, raw),
         )
-    return visit(conn, visit_id) | {"provider": provider}
+    return visit(conn, visit_id) | {"provider": provider, "voices": voices}
 
 
 def same_as_last(conn: sqlite3.Connection, visit_id: int) -> dict:

@@ -16,6 +16,7 @@ from app.modules.referrals.router import router as referrals
 from app.modules.shelf.router import router as shelf
 from app.modules.stock.router import router as pharmacy
 from app.modules.visits.router import router as visits
+from app.providers import voice
 from app.worker import checkins, outbox
 
 WEB = Path(__file__).parent / "web"
@@ -24,6 +25,7 @@ WEB = Path(__file__).parent / "web"
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     db.migrate()
+    voice.warm_up()
     with db.session() as conn:
         seed.seed_if_empty(conn)
     # Check-ins always run. The WhatsApp sender runs only with WA_TOKEN and WA_PHONE_NUMBER_ID set.
@@ -59,6 +61,7 @@ def health():
         "keys": key_status(),
         "clinic": dict(clinic) if clinic else None,
         "staff": staff,
+        "voice_speakers": {"installed": voice.installed(), "ready": voice.ready()},
     }
 
 

@@ -2,10 +2,11 @@
 
 import sqlite3
 
-from app.modules.extraction import dose, rules, service, words
+from app.modules.extraction import dose, rules, service, voices, words
 from app.modules.shelf import interfaces as shelf
 
 __all__ = [
+    "assign_voices",
     "guess_speaker",
     "build_draft",
     "check_item",
@@ -57,3 +58,8 @@ def voice_note_line(
 def guess_speaker(conn: sqlite3.Connection, text: str, previous: str | None) -> str:
     """'Doctor' or 'Patient' from the words. Live label only; the LLM re-labels at End visit."""
     return rules.guess_speaker(text, previous, shelf.name_matcher(conn))
+
+
+def assign_voices(conn: sqlite3.Connection, lines: list[dict]) -> int:
+    """Group lines by voiceprint, name the voices, drop the voiceprints. Returns voices heard."""
+    return voices.assign(lines, shelf.name_matcher(conn))

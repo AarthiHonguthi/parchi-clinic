@@ -171,3 +171,22 @@ def test_auto_label_through_api(client):
     client.post(f"/api/visits/{vid}/lines", json={"text": "Doctor sahab mujhe bukhar hai"})
     out = client.post(f"/api/visits/{vid}/lines", json={"text": "Dolo 650 do baar paanch din"})
     assert [ln["speaker"] for ln in out.json()["lines"]] == ["Patient", "Doctor"]
+
+
+@pytest.mark.parametrize(
+    ("said", "doubtful"),
+    [
+        ("dolo 650 subah jam khane ke baad paanch din", True),  # live: "shaam" misheard
+        ("dolo 650 subah shaam khane ke baad paanch din", False),
+        ("azithral 500 ek subah teen din", False),
+        ("pan bhi le lena subah khali pet", False),
+        ("cetzine raat ko ek paanch din", False),
+    ],
+)
+def test_misheard_word_next_to_dose_is_flagged(said, doubtful):
+    assert dose.uncertain(said) is doubtful
+
+
+def test_misheard_dose_is_yellow_in_rule_parser():
+    d = rules.extract([{"speaker": "Doctor", "text": "Dolo 650 subah jam, paanch din"}], m)
+    assert d.items[0].doubt

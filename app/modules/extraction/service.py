@@ -60,6 +60,8 @@ def _llm(lines: list[dict], hint: list[str], match) -> RawDraft:
         s.get("i"): s.get("speaker") for s in out.get("speakers") or [] if isinstance(s, dict)
     }
     for i, ln in enumerate(lines):
+        if ln.get("by") == "voice":
+            continue  # who spoke was decided from the voice, not the words
         if speakers.get(i) in ("Doctor", "Patient"):
             ln["speaker"] = speakers[i]
     draft = RawDraft(
@@ -104,7 +106,17 @@ def _llm(lines: list[dict], hint: list[str], match) -> RawDraft:
         dose = spoken.dose or (None if shared else llm_dose)
         timing = spoken.timing or (None if shared else llm_timing)
         days = spoken.days or (None if shared else llm_days)
-        draft.items.append(RawItem(heard, line or 0, dose, timing, days))
+        # Misheard words can give a confident wrong dose ("subah shaam" heard as "subah jam"
+        # reads as 1-0-0). If the two readings disagree, never show it as green.
+        doubts = [
+            name
+            for name, a, b in (("dose", spoken.dose, llm_dose), ("days", spoken.days, llm_days))
+            if a and b and a != b
+        ]
+        doubt = f"Check {' and '.join(doubts)}: heard two ways" if doubts else None
+        if not doubt and dose_parser.uncertain(said):
+            doubt = "Check dose: a word after it was unclear"
+        draft.items.append(RawItem(heard, line or 0, dose, timing, days, doubt=doubt))
     return draft
 
 
@@ -149,6 +161,8 @@ def build(conn: sqlite3.Connection, lines: list[dict]) -> tuple[dict, str, str]:
         status, flag, qty = check(
             conn, medicine_id, it.dose, it.days, "red" if it.outside else m.status
         )
+        if it.doubt and status == "green":
+            status, flag = "yellow", it.doubt
         items.append(
             {
                 "heard": it.heard,

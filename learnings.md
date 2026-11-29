@@ -65,6 +65,17 @@ medicine that isn't on the shelf.
 **Why:** zero cost for the hackathon and for judges. The Activity 2 prompt (already submitted) still names Sarvam Bulbul; the deck should say we moved to a free stack after testing.
 **Do / Don't:** don't add a paid provider without the team agreeing. Whisper is weaker on Hinglish dose words (seen live), so rows turn yellow more often: safe, but tune the hint and rule parser with real recordings.
 
+## 2026-11-29: Speakers told apart by voice with pyannote (optional, free, local)
+**Context:** the team wanted doctor and patient recognised from the voice, not a toggle.
+**Decision / Learning:** the browser records 16 kHz WAV clips; each clip gets a pyannote voiceprint (`pyannote/wespeaker-voxceleb-resnet34-LM`, no Hugging Face token needed); at End visit the voiceprints are grouped (cosine, average linkage, threshold 0.45) and the group whose words sound most like a doctor becomes Doctor. Voiceprints are deleted after labelling. Live test: 2 voices, 7/7 lines right, about 0.1 to 0.3 s per clip on a laptop CPU, model load about 5 s. Without the extras the app labels from the words.
+**Why:** voice is the real signal; words are the fallback. Kept optional (`WITH_VOICE=1`) so the judges' default image stays small.
+**Do / Don't:** test with two same-gender voices before claiming accuracy; the live test used one male and one female voice.
+
+## 2026-11-29: A misheard word can produce a confident wrong dose
+**Context:** live run: Whisper turned "subah shaam" into "subah jam"; both the rule parser and the LLM read 1-0-0 and the row was green.
+**Decision / Learning:** two guards. If the LLM and the spoken words disagree on dose or days, the row is yellow. If a one-slot dose word ("subah") is followed by an unknown word, the row is yellow ("Check dose: a word after it was unclear").
+**Do / Don't:** never let a row go green on partial evidence; yellow costs the doctor one tap, a wrong dose costs much more.
+
 ## 2026-11-29: Groq dropped Llama; extraction runs on Qwen
 **Context:** with a real key every extraction call returned 404 `model_not_found` for
 `llama-3.3-70b-versatile` and silently fell back to the rule parser. The key only lists

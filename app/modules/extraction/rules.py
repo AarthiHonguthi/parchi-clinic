@@ -102,6 +102,7 @@ class RawItem:
     timing: str | None
     days: int | None
     outside: bool = False  # a known brand that is not on this shelf
+    doubt: str | None = None  # two readings disagree: the doctor must look
 
 
 @dataclass
@@ -160,8 +161,14 @@ def extract(lines: list[dict], match: Callable[[str], Match]) -> RawDraft:
         )
         for k, (start, _end, heard, outside) in enumerate(spans):
             stop = spans[k + 1][0] if k + 1 < len(spans) else len(toks)
-            d = dose_parser.parse(" ".join(toks[start:stop]))
-            draft.items.append(RawItem(heard.title(), idx, d.dose, d.timing, d.days, outside))
+            said = " ".join(toks[start:stop])
+            d = dose_parser.parse(said)
+            doubt = (
+                "Check dose: a word after it was unclear" if dose_parser.uncertain(said) else None
+            )
+            draft.items.append(
+                RawItem(heard.title(), idx, d.dose, d.timing, d.days, outside, doubt=doubt)
+            )
     draft.complaints = "; ".join(complaints[:2])[:200] or None
     draft.findings = ", ".join(findings) or None
     return draft
@@ -181,7 +188,8 @@ PATIENT_CUES = re.compile(
 )
 
 
-def guess_speaker(text: str, previous: str | None, match: Callable[[str], Match]) -> str:
+def doctor_score(text: str, match: Callable[[str], Match]) -> int:
+    """Positive: sounds like the doctor. Negative: sounds like the patient."""
     t = " " + normalise(text) + " "
     doctor = len(DOCTOR_CUES.findall(t))
     patient = len(PATIENT_CUES.findall(t))
@@ -190,9 +198,14 @@ def guess_speaker(text: str, previous: str | None, match: Callable[[str], Match]
         doctor += 2
     if patient == 0 and any(not outside for _s, _e, _h, outside in mentions(text, match)):
         doctor += 1
-    if doctor > patient:
+    return doctor - patient
+
+
+def guess_speaker(text: str, previous: str | None, match: Callable[[str], Match]) -> str:
+    score = doctor_score(text, match)
+    if score > 0:
         return "Doctor"
-    if patient > doctor:
+    if score < 0:
         return "Patient"
     # No clear cue: in a consultation the turn usually passes to the other person.
     return "Patient" if previous == "Doctor" else "Doctor"

@@ -403,15 +403,15 @@ function recording(v, box) {
     <div class="row"><button class="mic lg ${on ? "on" : ""}" id="r-mic">${icon("mic")}</button>
       <div><b>${on ? "Listening" : "Tap the mic to listen"}</b> ${on ? '<span class="wave"><i></i><i></i><i></i><i></i><i></i></span>' : ""}
       <div class="muted">${KEYS.speech_to_text ? "Groq Whisper, Hindi-English" : "Browser speech recognition (no key set)"}</div></div>
-      <span class="spacer"></span><span class="muted">Doctor and patient are detected automatically. Tap a line to correct it.</span></div>
+      </div>
     <div class="card-h" style="margin:18px 0 8px"><h2>Live transcript</h2><span class="muted" style="margin-left:auto">${v.transcript.length} lines</span></div>
     <div class="transcript" id="r-lines">${v.transcript.map(line).join("") || empty("mic", "Nothing heard yet.")}</div>
     <div class="row" style="margin-top:12px;flex-wrap:nowrap"><input id="r-type" placeholder="Or type a line and press Enter"><button class="btn ghost" id="r-add">Add</button></div>
     <div class="row" style="margin-top:16px"><button class="btn sm ghost" id="r-demo">${icon("play")} Play demo conversation</button><span class="spacer"></span>
       <button class="btn lg" id="r-end">${icon("clipboard")} End visit</button></div></div>`;
-  const add = async (text, unclear = false) => {
+  const add = async (text, unclear = false, voiceprint = null) => {
     if (!text && !unclear) return;
-    await postLine(v.id, { speaker: "auto", text, unclear });
+    await postLine(v.id, { speaker: "auto", text, unclear, voiceprint });
     if (LAST_RX.test(text) && v.last) { toast("Reading the last prescription"); speak(v.last.items.map((i) => i.voice_line).join(" ")); }
     // "isko district hospital refer kar do, <reason>": the server's rule picks out where and why.
     if (S.speaker === "Doctor" && REFER_RX.test(text)) {
@@ -420,7 +420,7 @@ function recording(v, box) {
     recording(Object.assign(await api("GET", `/api/visits/${v.id}`), { last: v.last }), box);
   };
   $("#r-mic").onclick = () => {
-    if (S.rec) { S.rec(); S.rec = null; } else S.rec = startListening((text, unclear) => add(text, unclear));
+    if (S.rec) { S.rec(); S.rec = null; } else S.rec = startListening((text, unclear, vp) => add(text, unclear, vp));
     recording(v, box);
   };
   $$(".msg[data-flip]", box).forEach((el) => (el.onclick = async () => {
@@ -461,7 +461,7 @@ async function draft(v, box) {
   const blocked = v.items.some((i) => i.status !== "green");
   const tally = ["green", "yellow", "red"].map((s) => [s, v.items.filter((i) => i.status === s).length]).filter(([, n]) => n);
   box.innerHTML = `<div class="card">
-    <div class="card-h"><h2>Draft prescription</h2>${tally.map(([s, n]) => `<span class="badge ${s}">${n} ${s}</span>`).join("")}</div>
+    <div class="card-h"><h2>Draft prescription</h2>${v.voices ? `<span class="badge blue">${v.voices} voice${v.voices > 1 ? "s" : ""} heard</span>` : ""}${tally.map(([s, n]) => `<span class="badge ${s}">${n} ${s}</span>`).join("")}</div>
     <div class="grid g-2" style="gap:10px;margin-bottom:14px">
       <div><div class="muted">Complaints</div><b>${esc(v.complaints || "–")}</b></div>
       <div><div class="muted">Findings</div><b>${esc(v.findings || "–")}</b>${v.diagnosis ? `<div class="muted">Diagnosis: ${esc(v.diagnosis)}</div>` : ""}</div></div>
