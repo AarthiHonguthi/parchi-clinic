@@ -23,6 +23,7 @@ the server while any item is yellow or red, (3) every draft edit lands in `draft
 | D4 | Patient-only medicine mentions go to "patient mentioned" | Wrong-speaker rule | Include and flag |
 | D5 | Voice corrections ("Dolo nahi, Crocin", "Azithral teen din") become structured edits shown before approve | Doctor sees every change | Apply silently |
 | D6 | Audio file deleted right after transcription | Privacy (CLAUDE.md #11) | Keep for replay |
+| D7 | D5 as built: a rule parser (`extraction/corrections.py`, no model) reads one correction per sentence: replace, set dose/timing/days, remove, add. `POST /api/visits/{id}/correct` previews; `apply: true` re-reads the sentence against the current draft and applies it through the same edit functions as a tap, so every change lands in `draft_edit`. A new name the shelf can't match cleanly becomes a yellow (with options) or red row; approve stays blocked | Doctor sees every change before it happens; same safety checks as typing | LLM-parsed corrections |
 
 ## Where each concern lives
 

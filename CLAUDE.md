@@ -43,15 +43,17 @@ to make something pass. Fix the code instead, or raise the conflict explicitly.
     Approved visits are never edited in place; a change is a new version linked to the old one.
 13. **UTC everywhere** in storage. Convert to IST only for display.
 14. **Every staff route is guarded on the server.** Use `Depends(require(...roles))` from
-    `app.modules.auth.interfaces`. Public on purpose: `/api/health`, `/api/auth/*`, and the patient's
-    phone demo (`/api/messages`). Hiding a button is never the access check.
+    `app.modules.auth.interfaces`. Public on purpose: `/api/health`, `/api/auth/*`, the patient's
+    phone demo (`/api/messages`, `/api/checkins/{id}/answer`), the WhatsApp webhook (checked by
+    Meta's signature) and the signed, expiring links `/p/{token}` and `/r/{token}`. Hiding a
+    button is never the access check.
 15. **Every table carries `clinic_id`.** Multi-clinic later is a data change, not a migration.
 
 ## Stack (do not substitute without a plan)
 
 Python 3.12 + FastAPI · SQLite in WAL mode on a Docker volume · server-served HTML + vanilla JS
-(no build step) · rapidfuzz + own phonetic key for matching · Groq Whisper (STT) and Groq Llama
-(extraction) with browser speech and rule parser fallbacks · patient voice note spoken by the browser's own voice (free) · in-process
+(no build step) · rapidfuzz + own phonetic key for matching · Groq Whisper (STT) and a Groq chat model
+(extraction, `GROQ_LLM_MODEL`) with browser speech and rule parser fallbacks · patient voice note spoken by the browser's own voice (free) · in-process
 async worker for outbox and reminders · one Dockerfile, one compose service.
 
 ## Quality gates

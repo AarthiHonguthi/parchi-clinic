@@ -86,6 +86,16 @@ async function api(method, path, body) {
 }
 
 let KEYS = {};
+
+// A failed request means no internet only when the browser says it is offline; otherwise the server is down.
+const connectionMessage = () => (navigator.onLine ? "Server se connect nahi ho raha. Thodi der mein apne aap dobara koshish hogi." : "Internet nahi hai, baad mein sync hoga");
+
+// Shown when the page cannot even load /api/health. Tries again every 5 seconds.
+function showConnectionError(where) {
+  where.innerHTML = `<div class="card empty">${icon("wifiOff")}${esc(connectionMessage())}</div>`;
+  setTimeout(() => location.reload(), 5000);
+}
+
 async function loadHealth() {
   const h = await api("GET", "/api/health");
   KEYS = h.keys || {};

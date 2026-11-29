@@ -5,7 +5,9 @@ from app.db import session
 from app.modules.auth.interfaces import require
 from app.modules.documents import interfaces as documents
 from app.modules.extraction import interfaces as extraction
+from app.modules.followups import interfaces as followups
 from app.modules.messaging import interfaces as messaging
+from app.modules.referrals import interfaces as referrals
 from app.modules.visits import service
 from app.modules.visits.service import VisitError
 
@@ -60,6 +62,17 @@ class NewItem(BaseModel):
     days: int | None = Field(default=None, ge=1, le=365)
 
 
+class Correction(BaseModel):
+    text: str = Field(min_length=1, max_length=300)
+    apply: bool = False
+
+
+@router.post("/visits/{visit_id}/correct", dependencies=[Depends(require("doctor"))])
+def correct(visit_id: int, body: Correction):
+    """Doctor's spoken correction. apply=false shows what would change; apply=true changes it."""
+    return _run(service.correct, visit_id, body.text, body.apply)
+
+
 @router.post("/patients/register", dependencies=[Depends(require("compounder"))])
 def register(body: Register):
     phone = (
@@ -87,19 +100,36 @@ def last(patient_id: int):
 
 @router.post("/patients/{patient_id}/queue", dependencies=[Depends(require("compounder"))])
 def enqueue(patient_id: int):
-    return _run(service.enqueue, patient_id)
+    # A patient with a booked free follow-up gets the new visit linked to the old parchi.
+    def run(conn, pid):
+        v = service.enqueue(conn, pid)
+        followups.on_enqueue(conn, v)
+        return service.visit(conn, v["id"])
+
+    return _run(run, patient_id)
 
 
 @router.get("/queue", dependencies=[Depends(require("compounder", "doctor"))])
 def queue():
-    return _run(service.queue)
+    def run(conn):
+        rows = service.queue(conn)
+        for r in rows:
+            r["followup"] = followups.tag(conn, r["id"])
+        return rows
+
+    return _run(run)
 
 
 @router.get("/visits/{visit_id}", dependencies=[Depends(require("doctor"))])
 def get_visit(visit_id: int):
-    v = _run(service.visit, visit_id)
-    v["last"] = _run(service.last_prescription, v["patient_id"], visit_id)
-    return v
+    def run(conn, vid):
+        v = service.visit(conn, vid)
+        v["last"] = service.last_prescription(conn, v["patient_id"], vid)
+        v["followup"] = followups.tag(conn, vid)
+        v["referrals"] = referrals.for_visit(conn, vid)
+        return v
+
+    return _run(run, visit_id)
 
 
 @router.post("/visits/{visit_id}/start", dependencies=[Depends(require("doctor"))])
@@ -153,7 +183,13 @@ def add_item(visit_id: int, body: NewItem):
 
 @router.post("/visits/{visit_id}/approve", dependencies=[Depends(require("doctor"))])
 def approve(visit_id: int):
-    return _run(service.approve, visit_id)
+    # Approve, then schedule the one course-end check-in. Both are idempotent.
+    def run(conn, vid):
+        v = service.approve(conn, vid)
+        followups.schedule_checkin(conn, v)
+        return v
+
+    return _run(run, visit_id)
 
 
 @router.get("/stats", dependencies=[Depends(require("compounder", "doctor"))])

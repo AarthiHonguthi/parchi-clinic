@@ -139,3 +139,26 @@ def test_a_row_is_claimed_once(client, monkeypatch):
         assert outbox.claim(conn, row_id) is True
         assert outbox.claim(conn, row_id) is False
         assert outbox.due(conn) == []
+
+
+def test_checkin_goes_to_whatsapp_as_text(client, monkeypatch):
+    # Follow-up rows (check-in, booking, referral) carry their own text; the worker must send
+    # them, not trip over the prescription-only payload keys.
+    vid = given_visit(client, phone="9876500078")
+    wa_env(monkeypatch)
+    rid = next(
+        c["reminder_id"]
+        for c in client.get("/api/followups").json()["upcoming_checkins"]
+        if c["visit_id"] == vid
+    )
+    client.post(f"/api/checkins/{rid}/send-now")
+    with db.session() as conn:
+        row = dict(
+            conn.execute(
+                "SELECT * FROM outbox WHERE dedupe_key = ?", (f"checkin-{rid}",)
+            ).fetchone()
+        )
+    assert row["kind"] == "checkin" and row["status"] == "pending"
+    assert "Ab kaisa lag raha hai?" in json.loads(row["payload"])["text"]
+    results = outbox.run_once()
+    assert results[row["id"]] == "pending"  # provider unreachable: kept for retry, not lost

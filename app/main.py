@@ -13,13 +13,16 @@ from app.modules.auth.interfaces import require, signed_in
 from app.modules.auth.router import router as auth
 from app.modules.documents.router import router as documents
 from app.modules.extraction.router import router as speech
+from app.modules.followups.router import router as followups
+from app.modules.inbox.router import router as inbox
 from app.modules.messaging.router import router as messaging
+from app.modules.referrals.router import router as referrals
 from app.modules.schedule.router import router as schedule
 from app.modules.shelf.router import router as shelf
 from app.modules.stock.router import router as pharmacy
 from app.modules.visits.router import router as visits
 from app.providers import voice
-from app.worker import outbox
+from app.worker import checkins, outbox
 
 WEB = Path(__file__).parent / "web"
 
@@ -30,18 +33,32 @@ async def lifespan(_: FastAPI):
     voice.warm_up()
     with db.session() as conn:
         seed.seed_if_empty(conn)
-    # The WhatsApp sender runs only with WA_TOKEN and WA_PHONE_NUMBER_ID set.
-    worker = asyncio.create_task(outbox.loop()) if key_status()["whatsapp"] else None
+    # Check-ins always run. The WhatsApp sender runs only with WA_TOKEN and WA_PHONE_NUMBER_ID set.
+    workers = [asyncio.create_task(checkins.loop())]
+    if key_status()["whatsapp"]:
+        workers.append(asyncio.create_task(outbox.loop()))
     yield
-    if worker:
-        worker.cancel()
+    for w in workers:
+        w.cancel()
         with contextlib.suppress(asyncio.CancelledError):
-            await worker
+            await w
 
 
 app = FastAPI(title="Parchi Clinic", lifespan=lifespan)
 
-for r in (auth, visits, speech, shelf, pharmacy, messaging, documents, schedule):
+for r in (
+    auth,
+    visits,
+    speech,
+    shelf,
+    pharmacy,
+    messaging,
+    documents,
+    schedule,
+    followups,
+    referrals,
+    inbox,
+):
     app.include_router(r)
 
 app.mount("/static", StaticFiles(directory=WEB / "static"), name="static")

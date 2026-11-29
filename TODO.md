@@ -32,8 +32,46 @@ this records what is left.
 - [x] Groq Whisper + Llama with browser speech and rule parser fallbacks; browser voice for the patient note.
 - [x] Approve gate on the server, FIFO give that skips expired batches, idempotent bill, low-stock warning.
 - [x] "Same as last time", spoken phone numbers, drug-name error rate on the doctor dashboard.
-- [ ] Voice corrections ("Dolo nahi, Crocin") as structured edits.
+- [x] Voice corrections ("Dolo nahi, Crocin") as structured edits. (plan 0003 D7)
+- [ ] Voice corrections: one correction per sentence for now; "Dolo nahi Crocin, aur Azithral
+      teen din" needs two tries. The rule parser has no dose word for "ek roz" (once a day).
 - [ ] Pending balance follow-up ("aapki baaki dawai aa gayi") when stock arrives; stock-in screen.
 - [ ] Course-end check-in, referral summary, reminders (deck: next steps).
 - [ ] Test Groq Whisper on real Hinglish recordings; tune the dose-word hint and the rule parser.
 - [ ] Deploy a live link (Render/Railway) with DAILY_*_LIMIT caps; record the demo video; write the deck.
+
+## 2026-11-29: Follow-up and referral (plans 0008, 0009)
+
+- [x] Course-end check-in with Theek hoon / Abhi theek nahi; no_reply after 2 days, never resent.
+- [x] Compounder Follow-ups page: book a free follow-up (date + subah/shaam, next token), once per
+      parchi, within 7 days of the course end. Doctor's queue shows "Free follow-up".
+- [x] Referral: doctor says or types it, compounder asks consent, patient gets a 7-day read-only
+      link with a print-to-PDF one-pager. Approved records only.
+- [x] In-process worker (`app/worker/outbox.py`) runs the check-in sweep every minute.
+- [x] `GROQ_LLM_MODEL` default `llama-3.3-70b-versatile` no longer exists on Groq; switch the
+      default (qwen/qwen3.8-27b tested well on Hinglish).
+- [ ] Open questions: follow-up window (7 days assumed), are new medicines at a follow-up free
+      (assumed billed), can antibiotics be given partially without the doctor.
+- [ ] "aapki baaki dawai aa gayi" when stock-in covers a pending item.
+
+## 2026-11-29: Hackathon key rule
+
+- [x] `.env.example` lists every setting; keys carry `your-...-here` placeholders.
+- [x] `config.env()` treats empty, quoted-empty and placeholder values as "key not set", so a
+      copied `.env.example` never shows "Voice and AI live".
+- [x] `docker-compose.yml` uses `environment:` with `${VAR:-}` defaults instead of
+      `env_file: required: false` (that needs Compose v2.24+).
+- [x] If `/api/health` fails while the browser is online, the page says the server is
+      unreachable and retries; "Internet nahi hai" only when the browser is offline.
+- [ ] Verify `docker compose up` from a fresh clone with no `.env` (Docker not available on the
+      machine this was built on).
+
+## 2026-11-29: WhatsApp replies (plan 0010)
+
+- [x] Webhook `/api/whatsapp/webhook`: signed POSTs only, verify handshake, dedupe.
+- [x] Text and voice-note replies reach the doctor; check-in buttons and typed answers count.
+- [x] Delivery failures reported by Meta mark the outbox row failed.
+- [ ] Meta side: app secret, webhook URL + verify token, subscribe `messages` (README).
+- [ ] Public HTTPS URL for the demo (cloudflared tunnel or deploy).
+- [ ] Optional check-in template with quick replies, approved in WhatsApp Manager.
+- [ ] Test end to end with a real phone once the token and webhook are set.

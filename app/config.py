@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -26,13 +27,27 @@ PROVIDER_KEYS = {
     "whatsapp": "WA_TOKEN+WA_PHONE_NUMBER_ID",  # "+" means all of, "|" means any of
 }
 
-GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
+# An empty value (GROQ_LLM_MODEL= copied from .env.example) means "use the default".
+GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "").strip() or "whisper-large-v3-turbo"
+# The whole recording is transcribed again at "Done conversation" on the larger model.
 GROQ_FINAL_STT_MODEL = os.getenv("GROQ_FINAL_STT_MODEL", "").strip() or "whisper-large-v3"
-GROQ_LLM_MODEL = os.getenv("GROQ_LLM_MODEL", "openai/gpt-oss-120b")
+# Groq no longer serves llama-3.3-70b-versatile (404 model_not_found). On the same four Hinglish
+# visits Qwen got every row right in 2.2 s; gpt-oss-120b took 9.7 s and dropped a whole
+# prescription line (Augmentin, ORS) without any row. See learnings.md.
+GROQ_LLM_MODEL = os.getenv("GROQ_LLM_MODEL", "").strip() or "qwen/qwen3.8-27b"
+
+# Filler copied from .env.example or typed by hand. Never a real key, so it counts as "not set".
+# "none" is not filler: WA_TEMPLATE=none means "skip the template".
+_PLACEHOLDER = re.compile(
+    r"^(your[-_].*|.*[-_]here|changeme|change[-_]me|placeholder|todo|x+|\.\.\.|<.*>)$",
+    re.IGNORECASE,
+)
 
 
 def env(name: str) -> str:
-    return os.getenv(name, "").strip()
+    """The value, or "" when it is missing, blank, quoted-empty or a placeholder."""
+    value = os.getenv(name, "").strip().strip("\"'")
+    return "" if _PLACEHOLDER.match(value) else value
 
 
 def key_status() -> dict[str, bool]:

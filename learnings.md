@@ -85,3 +85,30 @@ medicine that isn't on the shelf.
 **Context:** the clinic dashboard was open to anyone; roles were picked by hand.
 **Decision / Learning:** staff sign in with role + staff ID (DR-001, CMP-001, PH-001). Demo rule: any non-empty password. The session is a signed HttpOnly cookie (HMAC-SHA256, 12 h, key in `SESSION_SECRET` or a random key in the data folder). Every staff route has `Depends(require(...))`; wrong role gets 403, no session 401. The dashboard takes the role from the session, never from the URL. Sign-ins are audited.
 **Do / Don't:** real passwords (hashed, with lockout) before a real clinic. New routes, including followups/referrals from PR #1, must add `require(...)`.
+
+## 2026-11-29: Groq dropped Llama; extraction runs on Qwen
+**Context:** with a real key every extraction call returned 404 `model_not_found` for
+`llama-3.3-70b-versatile` and silently fell back to the rule parser. The key only lists
+`openai/gpt-oss-120b`, `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` as chat models.
+**Decision / Learning:** default `GROQ_LLM_MODEL` is `qwen/qwen3.8-27b`, still overridable by env.
+**Why:** on Hinglish test lines Qwen kept "Azee thral" and "Dolo 650" whole, put Combiflam under
+patient mentioned, and got dose, timing and days right in about 0.7 s. gpt-oss-120b split
+"Azee thral" into a name and a dose.
+**Do / Don't:** after any provider change, run one real call with a key; a fallback hides a dead
+model. Check `GET https://api.groq.com/openai/v1/models` before picking a model name.
+
+## 2026-11-29: Qwen over gpt-oss-120b for extraction, measured on the app's own prompt
+**Context:** main had switched to `openai/gpt-oss-120b` while this branch used Qwen. Ran both
+through `build_draft` (real prompt, real shelf) on four Hinglish visits.
+**Decision / Learning:** default stays `qwen/qwen3.8-27b`.
+**Why:** gpt-oss-120b returned no items for "Augmentin do baar paanch din, aur ORS", so the
+doctor would see an empty draft with no red row. It also missed the dose in "Azee thral teen
+din, ek roz". Qwen showed Augmentin red (not on shelf), ORS yellow, Azithral 1-0-0 green.
+Qwen: 2.2 s for all four; gpt-oss: 9.7 s.
+**Do / Don't:** a model that silently drops a line is worse than one that flags it. Re-run this
+comparison on real clinic recordings before the demo.
+
+## 2026-11-29: Merging PR #1 (follow-ups, referrals, voice corrections, WhatsApp replies)
+**Context:** the PR was cut before sign-in, the calendar and the new listening screen, so 9 files conflicted.
+**Decision / Learning:** kept main's UI (listening orb, schedule, no live transcript) and added the PR's follow-up, referral and correction parts on top. Every new staff route got `require(...)`; the check-in answer, the WhatsApp webhook and `/r/{token}` stay public on purpose (rule 14). The two `history()` functions became one with an optional limit. Extraction default is Qwen, from the PR's side-by-side test where gpt-oss-120b dropped a whole prescription line. Both `002_*.sql` files stay: migrations are tracked by file name, so renaming one would re-run it on a database that already has it. GitGuardian flagged a fake test key (`gsk_...`) in `test_health.py`; it was never real, now it reads `test-groq-key-1234`.
+**Do / Don't:** follow-up bookings live in the PR's `appointment` table and the calendar in `booking`; merge them into one before a real clinic, so a follow-up shows on the calendar.

@@ -50,30 +50,62 @@ def _save(conn: sqlite3.Connection, row_id: int, payload: dict) -> None:
     )
 
 
-def _voice(to: str, text: str) -> str:
-    """The voice note's words as a text message. No paid voice service is used (team decision)."""
-    whatsapp.send(whatsapp.text_message(to, text))
-    return "text"
+def steps_for(row: sqlite3.Row) -> tuple[str, ...]:
+    """What to send for this row, in order."""
+    if row["kind"] == "rx_voice_note":
+        return STEPS
+    if row["kind"] == "checkin":
+        # A check-in comes days later, outside WhatsApp's 24-hour window, where only an approved
+        # template may go. With WA_CHECKIN_TEMPLATE its quick-reply buttons carry the answer;
+        # without it, the opening template then reply buttons (these work inside the window).
+        return ("checkin_template",) if whatsapp.checkin_template() else ("template", "buttons")
+    # Booking confirmation and referral link: one fixed-template text.
+    return ("template", "text")
 
 
 def deliver(conn: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
-    """Send every step not yet done. Raises ProviderUnavailable (or WhatsAppRejected)."""
+    """Send every step not yet done. Raises ProviderUnavailable (or WhatsAppRejected).
+    Every id Meta returns is kept in payload["wamids"], so a later delivery failure reported
+    through the webhook can be matched to this row."""
     to = whatsapp.wa_number(row["to_phone"])
     done = payload.setdefault("done", [])
-    for step in STEPS:
+    wamids = payload.setdefault("wamids", [])
+
+    def send(message: dict) -> None:
+        wamid = whatsapp.send(message)
+        if wamid:
+            wamids.append(wamid)
+
+    rid = payload.get("reminder_id")
+    answers = [f"checkin:{rid}:ok", f"checkin:{rid}:not_ok"]
+    for step in steps_for(row):
         if step in done:
             continue
         if step == "template":
             tpl = whatsapp.template()
             if tpl:
-                whatsapp.send(whatsapp.template_message(to, *tpl))
+                send(whatsapp.template_message(to, *tpl))
         elif step == "greeting":
-            whatsapp.send(whatsapp.text_message(to, payload["greeting"]))
+            send(whatsapp.text_message(to, payload["greeting"]))
         elif step == "voice":
+            # The voice note's words as text. No paid voice service is used (team decision).
             if payload.get("voice_text"):
-                payload["voice_sent_as"] = _voice(to, payload["voice_text"])
+                send(whatsapp.text_message(to, payload["voice_text"]))
+                payload["voice_sent_as"] = "text"
         elif step == "medicines":
-            whatsapp.send(whatsapp.text_message(to, payload["medicines_text"]))
+            send(whatsapp.text_message(to, payload["medicines_text"]))
+        elif step == "text":
+            send(whatsapp.text_message(to, payload["text"]))
+        elif step == "buttons":
+            titles = payload.get("options") or ["Theek hoon", "Abhi theek nahi"]
+            send(
+                whatsapp.buttons_message(
+                    to, payload["text"], list(zip(answers, titles, strict=False))
+                )
+            )
+        elif step == "checkin_template":
+            name = whatsapp.checkin_template()
+            send(whatsapp.checkin_template_message(to, name, payload.get("name", ""), answers))
         done.append(step)
         _save(conn, row["id"], payload)
 

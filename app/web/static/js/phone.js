@@ -23,6 +23,17 @@ function bubble(m, n) {
     return `<div class="b"><b>${esc(m.text)}</b>${m.payload.items.map((i) => `<div class="med"><span class="packet">${i.packet_no}</span>${medPhoto(i)}
       <div><b>${esc(i.brand)}</b> <span class="muted">× ${i.qty ?? ""}</span><div class="muted" style="font-size:12px">${esc(i.line)}</div></div></div>`).join("")}<time>${time(m.created_at)}</time></div>`;
   }
+  // Check-in: two buttons until the patient taps one
+  if (m.kind === "checkin") {
+    const done = messages.some((x) => x.direction === "in" && x.payload?.checkin === m.payload.reminder_id);
+    return `<div class="b">${esc(m.text)}${done ? "" : `<div class="wa-btns">${m.payload.options.map((o, i) =>
+      `<button data-checkin="${m.payload.reminder_id}" data-ok="${i === 0}">${esc(o)}</button>`).join("")}</div>`}<time>${time(m.created_at)}</time></div>`;
+  }
+  // Referral: read-only link that opens in a new tab
+  if (m.kind === "referral") {
+    return `<div class="b">${esc(m.text.replace(m.payload.url, ""))}<a class="wa-link" href="${esc(m.payload.url)}" target="_blank" rel="noopener">
+      Referral summary · ${esc(m.payload.place)}<span>Read-only · PDF inside</span></a><time>${time(m.created_at)}</time></div>`;
+  }
   return `<div class="b">${esc(m.text)}<time>${time(m.created_at)}</time></div>`;
 }
 
@@ -37,6 +48,9 @@ async function drawThread() {
   $("#clinic-av").textContent = initials(t.clinic);
   chat.innerHTML = messages.map(bubble).join("") || '<div class="empty">No messages yet. They arrive after the pharmacist packs the medicines.</div>';
   $$("[data-play]", chat).forEach((b) => (b.onclick = () => speak(messages[b.dataset.play].text, Number(b.dataset.rate || 1))));
+  $$("[data-checkin]", chat).forEach((b) => (b.onclick = async () => {
+    try { await api("POST", `/api/checkins/${b.dataset.checkin}/answer`, { ok: b.dataset.ok === "true" }); drawThread(); } catch (e) { toast(e.message); }
+  }));
   if (atEnd || changed) chat.scrollTop = chat.scrollHeight;
 }
 
@@ -47,7 +61,7 @@ async function send(text) {
 }
 
 (async function init() {
-  await loadHealth();
+  try { await loadHealth(); } catch { return showConnectionError($("#chat")); }
   const people = await api("GET", "/api/messages");
   const fromUrl = Number(new URLSearchParams(location.search).get("patient"));
   patientId = people.some((p) => p.id === fromUrl) ? fromUrl : people[0]?.id;

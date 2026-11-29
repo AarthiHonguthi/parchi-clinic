@@ -4,7 +4,13 @@ import sqlite3
 
 from app.modules.messaging import service
 
-__all__ = ["prescription_given", "replies"]
+__all__ = ["delivery_failed", "notify", "prescription_given", "record_reply", "replies"]
+
+
+def delivery_failed(conn: sqlite3.Connection, wa_message_id: str, error: str) -> bool:
+    """Meta reported a sent message as failed: mark its outbox row failed with the reason.
+    Returns False if no outbox row sent that message."""
+    return service.delivery_failed(conn, wa_message_id, error)
 
 
 def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
@@ -12,11 +18,24 @@ def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
     service.prescription_given(conn, visit)
 
 
+def notify(
+    conn: sqlite3.Connection,
+    patient_id: int,
+    visit_id: int | None,
+    kind: str,
+    text: str,
+    payload: dict,
+    dedupe_key: str,
+) -> bool:
+    """Send one fixed-template message. Returns False if this dedupe_key was already sent."""
+    return service.notify(conn, patient_id, visit_id, kind, text, payload, dedupe_key)
+
+
+def record_reply(conn: sqlite3.Connection, patient_id: int, text: str, payload: dict) -> None:
+    """Store something the patient sent, for example a check-in button tap."""
+    service.reply(conn, patient_id, text, payload)
+
+
 def replies(conn: sqlite3.Connection, patient_id: int) -> list[dict]:
-    """What the patient sent back, oldest first."""
-    rows = conn.execute(
-        """SELECT text, created_at FROM patient_message
-           WHERE patient_id = ? AND direction = 'in' ORDER BY id""",
-        (patient_id,),
-    ).fetchall()
-    return [dict(r) for r in rows]
+    """Everything the patient sent, oldest first: [{text, created_at}]."""
+    return service.replies(conn, patient_id)

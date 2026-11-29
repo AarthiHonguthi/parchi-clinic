@@ -5,11 +5,13 @@
 const DOSES = ["1-0-1", "1-0-0", "0-1-0", "0-0-1", "1-1-0", "0-1-1", "1-1-1", "SOS"];
 const TIMINGS = ["after food", "before food", "empty stomach", "at bedtime"];
 const LAST_RX = /pichli baar|pichhli baar|pichli bar|last time|pehle kya diya/i;
+const REFER_RX = /\brefer\b/i;
 
 const ROLES = {
   compounder: {
     title: "Compounder", tint: "t-blue", icon: "userPlus", blurb: "Front desk: registers patients and asks for consent.",
-    nav: [["dashboard", "Dashboard", "home"], ["schedule", "Schedule", "calendar"], ["register", "Register patient", "userPlus"], ["patients", "Patients", "users"]],
+    nav: [["dashboard", "Dashboard", "home"], ["schedule", "Schedule", "calendar"], ["register", "Register patient", "userPlus"],
+      ["followups", "Follow-ups", "calendar"], ["referrals", "Referrals", "send"], ["patients", "Patients", "users"]],
   },
   doctor: {
     title: "Doctor", tint: "t-brand", icon: "steth", blurb: "Talks to the patient, checks the draft, approves.",
@@ -71,7 +73,7 @@ async function draw() {
   shell();
   view().classList.toggle("wide", S.page === "schedule");
   const pages = {
-    compounder: { dashboard: compounderHome, schedule: schedulePage, register: registerPage, patients: patientsPage },
+    compounder: { dashboard: compounderHome, schedule: schedulePage, register: registerPage, followups: followupsPage, referrals: referralsPage, patients: patientsPage },
     doctor: { dashboard: doctorHome, schedule: schedulePage, consult: consultPage, patients: patientsPage, shelf: shelfPage, patient: patientPage },
     pharmacist: { dashboard: pharmacistHome, packing: packingPage, shelf: shelfPage, ledger: ledgerPage, patient: patientPage },
   }[S.role];
@@ -97,13 +99,14 @@ function queueList(q, onClick) {
   return q.map((v, n) => `<div class="item ${onClick ? "click" : ""} ${v.id === S.visitId ? "sel" : ""}" data-visit="${v.id}">
     <span class="packet" style="background:#e8efff;color:#2563eb">${n + 1}</span>${avatar(v.name || v.phone, "sm")}
     <div class="t"><b>${esc(v.name || v.phone)}</b><span class="muted">${esc([v.age, v.sex].filter(Boolean).join(" · "))} · ${esc(v.phone)}</span></div>
-    <span class="spacer"></span>${stateBadge(v.state)}</div>`).join("");
+    <span class="spacer"></span>${v.followup ? '<span class="badge green">Free follow-up</span>' : ""}${stateBadge(v.state)}</div>`).join("");
 }
 
 // ---------- compounder ----------
 async function compounderHome() {
-  const [st, q, people] = await Promise.all([api("GET", "/api/stats"), api("GET", "/api/queue"), api("GET", "/api/patients")]);
-  counts({ register: 0 });
+  const [st, q, people, fu, refs] = await Promise.all([api("GET", "/api/stats"), api("GET", "/api/queue"), api("GET", "/api/patients"),
+    api("GET", "/api/followups"), api("GET", "/api/referrals")]);
+  counts({ register: 0, followups: fu.needs_booking.length, referrals: refs.filter((r) => r.status === "needs_consent").length });
   view().innerHTML = `<div class="grid" style="gap:18px">
     <div class="grid g-hero">
       ${hero(`${greeting()}, <span>${esc(firstName("compounder"))}</span>`, "Their phone number is their ID. Ask for consent once, and nothing is recorded until they say yes.",
@@ -241,6 +244,89 @@ function visitCard(v) {
       <button class="btn sm ghost" data-copy="${esc(v.patient_link)}">${icon("send")} Copy patient link</button></div></div>`;
 }
 
+// Follow-ups (compounder)
+const isoDay = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return d.toLocaleDateString("en-CA"); };
+// when() only counts backwards; this shows a future UTC timestamp as a local date and time.
+const onDate = (ts) => new Date(ts.replace(" ", "T") + "Z").toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const parchiLine = (f) => f.items.map((i) => `${esc(i.brand)} ${i.days ?? "?"}d`).join(" · ");
+
+async function followupsPage() {
+  const fu = await api("GET", "/api/followups");
+  counts({ followups: fu.needs_booking.length });
+  const person = (f, right) => `<div class="row" style="flex-wrap:nowrap">${avatar(f.name || f.phone, "sm")}<div class="t" style="min-width:0"><b>${esc(f.name || f.phone)}</b>
+    <div class="muted">${esc(f.phone)} · parchi ${f.parchi_date ? when(f.parchi_date) : ""}</div><div class="muted">${parchiLine(f)}</div></div><span class="spacer"></span>${right}</div>`;
+  view().innerHTML = `<div class="grid g-main">
+    <div class="card"><div class="card-h"><h2>Book a free follow-up</h2><span class="badge yellow">${fu.needs_booking.length}</span></div>
+      ${fu.needs_booking.map((f) => `<div class="fu-row">${person(f, '<span class="badge red">Abhi theek nahi</span>')}
+        <div class="row" style="margin-top:10px">
+          <input type="date" data-date="${f.visit_id}" value="${isoDay(1)}" min="${isoDay(0)}" max="${esc(f.valid_until)}" style="width:auto">
+          <select data-session="${f.visit_id}" style="width:auto"><option value="subah">Subah</option><option value="shaam">Shaam</option></select>
+          <button class="btn sm" data-book="${f.visit_id}">${icon("calendar")} Book, no fee</button>
+          <span class="muted">Valid till ${esc(f.valid_until)}</span></div></div>`).join("")
+        || empty("checkCircle", "Nobody needs a follow-up right now. Patients who answer \"Abhi theek nahi\" show up here.")}
+    </div>
+    <div class="grid" style="gap:18px">
+      <div class="card"><div class="card-h"><h2>Booked</h2><span class="badge green">${fu.booked.length}</span></div>
+        ${fu.booked.map((f) => person(f, `<div class="right"><b>${esc(f.appointment.slot_date)}</b><div class="muted">${esc(f.appointment.session)} · token ${f.appointment.token_no}</div></div>`)).join("")
+          || empty("calendar", "No bookings yet.")}
+        <p class="muted" style="margin:10px 0 0">When they come, send them to the doctor's queue as usual. The doctor sees "Free follow-up".</p></div>
+      <div class="card"><div class="card-h"><h2>Check-ins coming up</h2><span class="badge">${fu.upcoming_checkins.length}</span></div>
+        ${fu.upcoming_checkins.map((f) => person(f, `<div class="right"><div class="muted">Due ${onDate(f.due_at)}</div><button class="btn sm ghost" data-now="${f.reminder_id}">Send now (demo)</button></div>`)).join("")
+          || empty("clock", "None. A check-in is set when the doctor approves a parchi with days.")}
+        <p class="muted" style="margin:10px 0 0">The patient gets "Ab kaisa lag raha hai?" the morning after the last dose day.</p></div>
+    </div>
+  </div>`;
+  $$("[data-book]").forEach((b) => (b.onclick = async () => {
+    const id = b.dataset.book;
+    try {
+      const a = await api("POST", `/api/followups/${id}/book`, { slot_date: $(`[data-date="${id}"]`).value, session: $(`[data-session="${id}"]`).value });
+      toast(`Booked: ${a.slot_date}, ${a.session}, token ${a.token_no}. The patient got a confirmation.`);
+      followupsPage();
+    } catch (e) { toast(e.message); }
+  }));
+  $$("[data-now]").forEach((b) => (b.onclick = async () => {
+    try { await api("POST", `/api/checkins/${b.dataset.now}/send-now`); toast("Check-in sent to the patient's phone"); followupsPage(); } catch (e) { toast(e.message); }
+  }));
+}
+
+// Referrals (compounder)
+async function referralsPage() {
+  const refs = await api("GET", "/api/referrals");
+  const waiting = refs.filter((r) => r.status === "needs_consent");
+  counts({ referrals: waiting.length });
+  const head = (r) => `<div class="row" style="flex-wrap:nowrap">${avatar(r.name || r.phone, "sm")}<div class="t" style="min-width:0"><b>${esc(r.name || r.phone)}</b>
+    <div class="muted">To ${esc(r.to_place)} · ${esc(r.reason)}</div></div><span class="spacer"></span>`;
+  view().innerHTML = `<div class="grid g-main">
+    <div class="card"><div class="card-h"><h2>Ask the patient</h2><span class="badge yellow">${waiting.length}</span></div>
+      ${waiting.map((r) => `<div class="fu-row">${head(r)}</div>
+        <div class="consent">"Kya ye record doosre doctor ke saath share karein?"</div>
+        <div class="row"><button class="btn" data-yes="${r.id}">${icon("check")} Haan, share</button><button class="btn ghost" data-no="${r.id}">Nahi</button>
+          <a class="link" data-peek="${r.id}">See what will be shared</a></div><div data-preview="${r.id}"></div></div>`).join("")
+        || empty("send", "No referrals waiting. The doctor adds one from the consultation.")}
+    </div>
+    <div class="card"><div class="card-h"><h2>Handed over</h2></div>
+      ${refs.filter((r) => r.status !== "needs_consent").map((r) => `<div class="fu-row">${head(r)}${r.status === "shared"
+        ? `<a class="btn sm ghost" href="${esc(r.url)}" target="_blank" rel="noopener">Open</a>` : '<span class="badge">Declined</span>'}</div>
+        ${r.status === "shared" ? `<div class="muted" style="margin-top:6px">Link sent on WhatsApp · expires ${onDate(r.expires_at)}</div>` : ""}</div>`).join("")
+        || empty("send", "Nothing handed over yet.")}
+    </div>
+  </div>`;
+  const answer = (id, yes) => async () => {
+    try {
+      const r = await api("POST", `/api/referrals/${id}/consent`, { yes });
+      toast(yes ? `Shared. ${r.name || "The patient"} got the link on WhatsApp.` : "Okay. Nothing was shared.");
+      referralsPage();
+    } catch (e) { toast(e.message); }
+  };
+  $$("[data-yes]").forEach((b) => (b.onclick = answer(b.dataset.yes, true)));
+  $$("[data-no]").forEach((b) => (b.onclick = answer(b.dataset.no, false)));
+  $$("[data-peek]").forEach((a) => (a.onclick = async () => {
+    const s = (await api("GET", `/api/referrals/${a.dataset.peek}`)).summary;
+    $(`[data-preview="${a.dataset.peek}"]`).innerHTML = `<div class="muted" style="margin-top:8px">${s.visits.length} visits ·
+      ${s.visits.reduce((n, v) => n + v.medicines.length, 0)} medicines · ${s.replies.length} replies${s.patient_mentioned.length ? ` · patient mentioned: ${s.patient_mentioned.map(esc).join(", ")}` : ""}</div>`;
+  }));
+}
+
 // ---------- doctor ----------
 async function doctorHome() {
   const [st, q] = await Promise.all([api("GET", "/api/stats"), api("GET", "/api/queue")]);
@@ -287,12 +373,15 @@ async function consultPage() {
         ${v.last ? `<div class="muted" style="margin-bottom:6px">${when(v.last.approved_at || v.last.created_at)} · ${esc(v.last.complaints || "")}</div>
           ${v.last.items.map((i) => `<div class="item">${pill(i)}<div class="t"><b>${esc(i.brand)}</b><span class="muted">${esc(i.dose || "")} · ${esc(i.timing || "")} · ${i.days ?? "?"} days</span></div></div>`).join("")}`
           : empty("history", "First visit.")}</div>
+      ${v.followup ? followupCard(v.followup) : ""}
       ${replies.length ? `<div class="card"><div class="card-h">${icon("message")}<h2>Patient replies</h2></div>${replies.map((m) => `<div class="item"><div class="t"><b>${esc(m.text)}</b><span class="muted">${when(m.created_at)}</span></div></div>`).join("")}</div>` : ""}
+      ${referCard(v)}
       <div class="card"><div class="card-h"><h2>Queue</h2></div>${queueList(q, true)}</div>
     </div>
     <div id="c-main"></div>
   </div>`;
   $$("[data-visit]").forEach((el) => (el.onclick = () => go("consult", { visitId: Number(el.dataset.visit) })));
+  wireRefer(v);
   const box = $("#c-main");
   if (v.state === "queued") {
     box.innerHTML = `<div class="card hero" style="text-align:center;padding:40px 28px"><h2>Ready when you are</h2>
@@ -303,6 +392,39 @@ async function consultPage() {
   } else if (v.state === "recording") recording(v, box);
   else if (v.state === "draft") draft(v, box);
   else box.innerHTML = `<div class="card">${empty("checkCircle", "Approved and sent to the pharmacist.")}</div>`;
+}
+
+// Free follow-up
+function followupCard(f) {
+  return `<div class="card fu"><div class="card-h">${icon("calendar")}<h2>Free follow-up</h2><span class="badge green">Token ${f.token_no}</span></div>
+    <div class="muted">Parchi of ${f.parchi_date ? when(f.parchi_date) : "earlier"} · ${esc(f.complaints || "")}</div>
+    ${f.items.map((i) => `<div class="muted">${esc(i.brand)} · ${esc(i.dose || "")} · ${i.days ?? "?"} days</div>`).join("")}
+    ${f.replies.length ? `<div style="margin-top:8px"><span class="muted">Patient said:</span> ${f.replies.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>` : ""}
+    <div class="muted" style="margin-top:8px">No consultation fee. New medicines are billed as usual.</div></div>`;
+}
+
+// Referral
+function referCard(v) {
+  const done = (v.referrals || []).filter((r) => r.status !== "declined");
+  return `<div class="card"><div class="card-h">${icon("send")}<h2>Refer</h2></div>
+    ${done.map((r) => `<div class="item"><div class="t"><b>${esc(r.to_place)}</b><span class="muted">${esc(r.reason)}</span></div><span class="spacer"></span>
+      ${r.status === "shared" ? '<span class="badge green">Shared</span>' : '<span class="badge yellow">Needs consent</span>'}</div>`).join("")}
+    <div class="grid" style="gap:8px;margin-top:6px">
+      <input id="ref-place" placeholder="Where to, for example District Hospital">
+      <input id="ref-reason" placeholder="Reason">
+      <button class="btn sm ghost" id="ref-go">${icon("send")} Save referral</button>
+    </div>
+    <p class="muted" style="margin:8px 0 0">Or say "isko district hospital refer kar do, reason". The compounder asks the patient before anything is shared.</p></div>`;
+}
+
+function wireRefer(v) {
+  $("#ref-go").onclick = async () => {
+    try {
+      const r = await api("POST", "/api/referrals", { visit_id: v.id, to_place: $("#ref-place").value, reason: $("#ref-reason").value });
+      toast(`Referral to ${r.to_place} saved. The compounder asks the patient for consent.`);
+      consultPage();
+    } catch (e) { toast(e.message); }
+  };
 }
 
 /* Listening quality from what the AI actually understood in the last few clips, plus the mic level.
@@ -355,6 +477,9 @@ function recording(v, box) {
       L.lines += 1;
     }
     if (LAST_RX.test(text || "") && v.last) { toast("Reading the last prescription"); speak(v.last.items.map((i) => i.voice_line).join(" ")); }
+    if (text && REFER_RX.test(text)) {
+      try { const r = await api("POST", "/api/referrals", { visit_id: v.id, text }); toast(`Referral to ${r.to_place} saved. The compounder asks the patient for consent.`); } catch { /* not a referral */ }
+    }
     paint();
   };
 
@@ -430,6 +555,40 @@ function recording(v, box) {
   paint();
 }
 
+// Voice correction: show what will change, apply only on the doctor's yes
+function wireCorrection(v, box) {
+  const input = $("#d-fix", box);
+  const plan = $("#d-plan", box);
+  const check = async (text) => {
+    text = text.trim();
+    if (!text) return;
+    input.value = text;
+    try {
+      const p = await api("POST", `/api/visits/${v.id}/correct`, { text });
+      if (!p.ops.length) { plan.innerHTML = `<div class="fix-msg">${esc(p.message)}</div>`; return; }
+      plan.innerHTML = `<div class="fix-plan"><div class="muted">Ye badlega:</div>${p.ops.map((o) => `<div class="fix-op">${esc(o.label)}</div>`).join("")}
+        <div class="row" style="margin-top:8px"><button class="btn sm" id="d-apply">${icon("check")} Haan, badlo</button><button class="btn sm ghost" id="d-cancel">Rehne do</button></div></div>`;
+      $("#d-cancel", box).onclick = () => { plan.innerHTML = ""; input.value = ""; };
+      $("#d-apply", box).onclick = async () => {
+        try {
+          const r = await api("POST", `/api/visits/${v.id}/correct`, { text, apply: true });
+          toast(r.ops.map((o) => o.label).join(" · "));
+          draft(r.visit, box);
+        } catch (e) { toast(e.message); }
+      };
+    } catch (e) { toast(e.message); }
+  };
+  $("#d-check", box).onclick = () => check(input.value);
+  input.onkeydown = (e) => { if (e.key === "Enter") check(input.value); };
+  $("#d-mic", box).onclick = async (e) => {
+    const b = e.currentTarget;
+    b.classList.add("on");
+    const said = await listenOnce();
+    b.classList.remove("on");
+    said ? check(said) : toast("Saaf nahi suna, dobara boliye");
+  };
+}
+
 async function draft(v, box) {
   if (!S.shelf.length) S.shelf = await api("GET", "/api/shelf");
   const blocked = v.items.some((i) => i.status !== "green");
@@ -441,6 +600,12 @@ async function draft(v, box) {
       <div><div class="muted">Findings</div><b>${esc(v.findings || "–")}</b>${v.diagnosis ? `<div class="muted">Diagnosis: ${esc(v.diagnosis)}</div>` : ""}</div></div>
     ${v.patient_mentioned.length ? `<div style="margin-bottom:12px"><span class="muted">Patient mentioned (not prescribed):</span> ${v.patient_mentioned.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>` : ""}
     ${v.items.map(rxRow).join("") || empty("pill", "No medicines heard.")}
+    <div class="fix">
+      <div class="row" style="flex-wrap:nowrap"><button class="mic" id="d-mic" title="Bolkar theek karein">${icon("mic")}</button>
+        <input id="d-fix" placeholder='Bolkar ya likhkar theek karein: "Dolo nahi, Crocin", "Azithral teen din", "Cetzine hata do"'>
+        <button class="btn ghost" id="d-check">Check</button></div>
+      <div id="d-plan"></div>
+    </div>
     <div class="row" style="margin-top:6px;flex-wrap:nowrap"><select id="d-add" style="max-width:320px"><option value="">+ Add a medicine from the shelf</option>
       ${S.shelf.map((m) => `<option value="${m.id}">${esc(m.brand)} (${m.stock} in stock)</option>`).join("")}</select>
       <span class="spacer"></span><button class="btn lg" id="d-ok" ${blocked || !v.items.length ? "disabled" : ""}>${icon("check")} Approve and send</button></div>
@@ -454,6 +619,7 @@ async function draft(v, box) {
   $("#d-more").onclick = async () => {
     try { await api("POST", `/api/visits/${v.id}/start`); S.listen = null; consultPage(); } catch (e) { toast(e.message); }
   };
+  wireCorrection(v, box);
   $("#d-ok").onclick = async () => {
     try { await api("POST", `/api/visits/${v.id}/approve`); toast("Approved and sent to the pharmacist"); S.visitId = null; go("consult"); } catch (e) { toast(e.message); }
   };
@@ -816,7 +982,7 @@ addEventListener("hashchange", () => {
 (async function init() {
   addEventListener("online", () => { flushQueue(draw); draw(); });
   addEventListener("offline", () => shell());
-  S.health = await loadHealth();
+  try { S.health = await loadHealth(); } catch { return showConnectionError(view()); }
   $("#clinic-name").textContent = S.health.clinic?.name || "";
   try {
     S.me = await api("GET", "/api/auth/me");

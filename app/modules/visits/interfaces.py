@@ -5,18 +5,26 @@ import sqlite3
 from app.modules.visits import service
 
 __all__ = [
-    "enqueue",
-    "history",
-    "patient",
-    "use_final_transcript",
     "VisitError",
     "approved_waiting",
     "audit",
+    "enqueue",
+    "find_by_phone",
+    "history",
+    "link_followup",
     "mark_given",
+    "patient",
+    "set_feeling",
+    "use_final_transcript",
     "visit",
 ]
 
 VisitError = service.VisitError
+
+
+def find_by_phone(conn: sqlite3.Connection, phone: str) -> dict | None:
+    """The patient with this 10-digit phone number in this clinic, or None."""
+    return service.find_by_phone(conn, phone)
 
 
 def visit(conn: sqlite3.Connection, visit_id: int) -> dict:
@@ -43,11 +51,6 @@ def use_final_transcript(conn: sqlite3.Connection, visit_id: int, segments: list
     return service.use_final_transcript(conn, visit_id, segments)
 
 
-def history(conn: sqlite3.Connection, patient_id: int) -> list[dict]:
-    """Every approved or given visit for a patient, newest first."""
-    return service.history(conn, patient_id)
-
-
 def patient(conn: sqlite3.Connection, patient_id: int) -> dict:
     return service.patient(conn, patient_id)
 
@@ -55,3 +58,18 @@ def patient(conn: sqlite3.Connection, patient_id: int) -> dict:
 def enqueue(conn: sqlite3.Connection, patient_id: int) -> dict:
     """Put a consented patient in the doctor's queue (opens its own transaction)."""
     return service.enqueue(conn, patient_id)
+
+
+def history(conn: sqlite3.Connection, patient_id: int, limit: int | None = None) -> list[dict]:
+    """The patient's approved or given visits, newest first. All of them unless a limit is given."""
+    return service.history(conn, patient_id, limit)
+
+
+def set_feeling(conn: sqlite3.Connection, visit_id: int, feeling: str) -> None:
+    """Record the check-in answer: ok, not_ok or no_reply. Call inside a transaction."""
+    service.set_feeling(conn, visit_id, feeling)
+
+
+def link_followup(conn: sqlite3.Connection, visit_id: int, parent_visit_id: int) -> None:
+    """Mark a visit as the free follow-up of an earlier parchi. Call inside a transaction."""
+    service.link_followup(conn, visit_id, parent_visit_id)

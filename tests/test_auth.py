@@ -16,6 +16,13 @@ def test_closed_without_sign_in(anon):
         ("post", "/api/visits/1/approve"),
         ("get", "/api/pharmacy/packing"),
         ("get", "/api/shelf"),
+        ("get", "/api/followups"),
+        ("post", "/api/followups/1/book"),
+        ("post", "/api/checkins/1/send-now"),
+        ("post", "/api/visits/1/correct"),
+        ("get", "/api/referrals"),
+        ("post", "/api/referrals"),
+        ("post", "/api/referrals/1/consent"),
     ]:
         assert getattr(anon, method)(path).status_code == 401, path
 
