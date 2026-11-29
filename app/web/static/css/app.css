@@ -527,3 +527,26 @@ tr.real td:first-child { box-shadow: inset 3px 0 0 #2ab3c8; }
 .rx .amt .dd { position: static; }
 .rx .amt .dd-btn { border-radius: 0 10px 10px 0; }
 .rx .amt .dd-menu { top: calc(100% + 6px); bottom: auto; left: auto; right: 0; min-width: 110px; z-index: 60; }
+
+/* ---------- processing: the mic shows it ---------- */
+.listen.busy { --q: #216fb3; }
+.listen.busy .orb { cursor: progress; }
+.listen.busy .orb .core { background: radial-gradient(circle at 35% 30%, #6be1ef, #216fb3); box-shadow: 0 12px 34px #216fb355;
+  animation: breathe 1.8s ease-in-out infinite; }
+.listen.busy .orb::after { content: ""; position: absolute; inset: 22px; border-radius: 50%; z-index: 1;
+  background: conic-gradient(from 0deg, transparent 0 60%, #6be1ef 80%, #216fb3 100%);
+  -webkit-mask: radial-gradient(circle, transparent 58px, #000 59px); mask: radial-gradient(circle, transparent 58px, #000 59px);
+  animation: spin 1.1s linear infinite; }
+.listen.busy .ring { animation: ripple 2.4s infinite ease-out; border-color: #6be1ef; }
+.listen.busy .r2 { animation-delay: .8s; }
+.listen.busy .r3 { animation-delay: 1.6s; }
+.listen.busy .bars i { background: linear-gradient(#6be1ef, #216fb3); animation: wave 1.2s ease-in-out infinite; }
+.listen.busy .bars i:nth-child(4n+1) { animation-delay: -.15s; }
+.listen.busy .bars i:nth-child(4n+2) { animation-delay: -.3s; }
+.listen.busy .bars i:nth-child(4n+3) { animation-delay: -.45s; }
+.listen.busy .bars i:nth-child(4n) { animation-delay: -.6s; }
+.listen.busy .q-label .dot { background: #216fb3; animation: blink 1s infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes breathe { 50% { transform: scale(1.06); } }
+@keyframes wave { 0%, 100% { height: 6px; } 50% { height: 26px; } }
+@media (prefers-reduced-motion: reduce) { .listen.busy * , .listen.busy .orb::after { animation: none !important; } }

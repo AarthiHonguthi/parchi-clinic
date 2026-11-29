@@ -488,6 +488,13 @@ function recording(v, box) {
   let timer = null;
 
   const paint = () => {
+    if (L.busy) {
+      card.className = "card listen busy";
+      $("#r-q").textContent = L.busy[0];
+      $("#r-sub").textContent = L.busy[1] || "";
+      $("#r-end").disabled = true;
+      return;
+    }
     const quiet = (Date.now() - L.quietSince) / 1000;
     const [q, msg] = S.rec ? quality(L.results, quiet) : ["idle", L.lines ? "Paused. Tap the mic to continue." : "Tap the mic to start"];
     card.className = `card listen q-${q} ${S.rec ? "on" : "idle"}`;
@@ -521,6 +528,7 @@ function recording(v, box) {
   };
 
   $("#r-orb").onclick = () => {
+    if (L.busy) return;
     if (S.rec) return stop();
     L.started = L.started || Date.now();
     L.quietSince = Date.now();
@@ -544,17 +552,28 @@ function recording(v, box) {
     e.target.value = "";
     if (file) upload(file);
   };
+  // While something is processing, the mic shows it (see .listen.busy). Text is step by step.
+  const busy = (title, sub) => { L.busy = title ? [title, sub] : null; paint(); };
   const upload = async (file) => {
     if (file.size > 24 * 1024 * 1024) return toast("File is too big. Keep it under 24 MB.");
-    toast("Transcribing the recording...", 60000);
+    if (S.rec) stop();
+    busy("Transcribing the recording…", `${LANGS[speechLang()]} · usually 10 to 30 seconds`);
     try {
       const fd = new FormData();
       fd.append("audio", file, file.name);
       fd.append("lang", speechLang());
       const r = await api("POST", "/api/speech/whole", fd);
-      for (const s of r.segments) await heard(s.text, s.unclear);
-      toast(r.segments.length ? `Recording added: ${r.segments.length} sentences. Tap Done conversation.` : "Could not hear anything clear in that file.");
+      let k = 0;
+      for (const seg of r.segments) {
+        k += 1;
+        busy(`Adding what was said… ${k} of ${r.segments.length}`, "Each sentence is checked against your shelf");
+        await heard(seg.text, seg.unclear);
+      }
+      busy(null);
+      if (!r.segments.length) toast("Could not hear anything clear in that file.");
+      else $("#r-sub").textContent = `${r.segments.length} sentences heard. Tap Done conversation.`;
     } catch (err) {
+      busy(null);
       toast(err.status === 503 ? "Speech-to-text key not set. Use the mic in Chrome instead." : err.message);
     }
   };
@@ -581,7 +600,7 @@ function recording(v, box) {
     const b = $("#r-end");
     b.disabled = true;
     if (L.pcm.length && KEYS.speech_to_text) {
-      b.textContent = "Listening to the full recording again...";
+      busy("Listening to the full recording again…", "A second, more careful pass over the whole visit");
       const n = L.pcm.reduce((a, c) => a + c.length, 0);
       if (n * 2 < 24 * 1024 * 1024) {
         const all = new Float32Array(n);
@@ -594,11 +613,12 @@ function recording(v, box) {
       }
       L.pcm = [];
     }
-    b.textContent = "Writing the parchi...";
+    busy("Writing the parchi…", "Matching every medicine to your shelf");
     try {
       const d = await api("POST", `/api/visits/${v.id}/end`);
       toast(d.provider === "groq" ? "Draft ready. Checked against your shelf." : "Draft ready (rule parser, no AI key). Checked against your shelf.");
     } catch (e) { toast(e.message); }
+    L.busy = null;
     S.listen = null;
     consultPage();
   };
