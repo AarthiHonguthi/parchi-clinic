@@ -104,12 +104,21 @@ async function loadHealth() {
 
 // ---------- voice in ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+/* The visit's spoken language. Telugu and Kannada are translated to English on the server. */
+const LANGS = { hi: "Hindi + English", te: "Telugu + English", kn: "Kannada + English", en: "English" };
+const BROWSER_LANG = { hi: "hi-IN", te: "te-IN", kn: "kn-IN", en: "en-IN" };
+function speechLang() {
+  try { const l = localStorage.getItem("parchi.lang"); return LANGS[l] ? l : "hi"; } catch { return "hi"; }
+}
+function setSpeechLang(l) { try { localStorage.setItem("parchi.lang", l); } catch { /* private window */ } }
 const recorderType = () => ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || "";
 
 async function transcribeBlob(blob, hint = "") {
   const fd = new FormData();
   fd.append("audio", blob, blob.name || (blob.type === "audio/wav" ? "chunk.wav" : blob.type.includes("mp4") ? "chunk.mp4" : "chunk.webm"));
   fd.append("hint", hint);
+  fd.append("lang", speechLang());
   return api("POST", "/api/speech/transcribe", fd);
 }
 
@@ -186,7 +195,7 @@ function startListening(onLine, opts = {}) {
     }).catch(() => toast("Microphone permission is needed"));
   } else if (SR) {
     const r = new SR();
-    r.lang = "hi-IN";
+    r.lang = BROWSER_LANG[speechLang()];
     r.continuous = true;
     r.interimResults = false;
     r.onresult = (e) => {
@@ -250,7 +259,7 @@ function listenOnce(seconds = 4.5) {
       }).catch(() => resolve(""));
     } else if (SR) {
       const r = new SR();
-      r.lang = "hi-IN";
+      r.lang = BROWSER_LANG[speechLang()];
       let done = false;
       r.onresult = (e) => { done = true; resolve(e.results[0][0].transcript); };
       r.onerror = () => !done && resolve("");

@@ -34,10 +34,16 @@ def _timing(t: str) -> str | None:
     return None
 
 
+# A course longer than this is a strength ("paracetamol 500 day and night"), not days.
+MAX_DAYS = 90
+
+
 def _days(t: str) -> int | None:
     for m in re.finditer(r"([a-z]+|\d+)\s+(din|dino|days?|hafte|hafta|weeks?)\b", t):
+        if m.group(2) == "day" and re.match(r"\s+(and |aur )?(night|raat)", t[m.end() :]):
+            continue  # "day and night" is when to take it, not how long
         n = number(m.group(1))
-        if n:
+        if n and n * PERIODS[m.group(2)] <= MAX_DAYS:
             return n * PERIODS[m.group(2)]
     if re.search(r"\b(ek )?hafta\b|\bone week\b", t):
         return 7

@@ -451,6 +451,7 @@ function recording(v, box) {
     <div class="row" style="justify-content:center;margin-top:22px">
       <button class="btn lg" id="r-end" ${L.lines ? "" : "disabled"}>${icon("check")} Done conversation</button></div>
     <div class="row" style="justify-content:center;margin-top:14px">
+      <div style="width:190px" title="Language of this visit"><select id="r-lang">${Object.entries(LANGS).map(([k, label]) => `<option value="${k}" ${k === speechLang() ? "selected" : ""}>${label}</option>`).join("")}</select></div>
       <label class="btn sm ghost" style="margin:0;cursor:pointer">${icon("send")} Upload recording
         <input type="file" id="r-file" accept="audio/*,.mp3,.m4a,.wav,.webm,.ogg,.aac" hidden></label></div>
   </div>`;
@@ -510,6 +511,7 @@ function recording(v, box) {
     paint();
   };
 
+  $("#r-lang").onchange = (e) => { setSpeechLang(e.target.value); toast(`Language: ${LANGS[e.target.value]}`); };
   $("#r-file").onchange = async (e) => {
     const file = e.target.files[0];
     e.target.value = "";
@@ -519,6 +521,7 @@ function recording(v, box) {
     try {
       const fd = new FormData();
       fd.append("audio", file, file.name);
+      fd.append("lang", speechLang());
       const r = await api("POST", "/api/speech/whole", fd);
       for (const s of r.segments) await heard(s.text, s.unclear);
       toast(r.segments.length ? `Recording added: ${r.segments.length} sentences. Tap Done conversation.` : "Could not hear anything clear in that file.");
@@ -540,6 +543,7 @@ function recording(v, box) {
         for (const c of L.pcm) { all.set(c, o); o += c.length; }
         const fd = new FormData();
         fd.append("audio", wavBlob(all, 16000), "visit.wav");
+        fd.append("lang", speechLang());
         try { await api("POST", `/api/speech/final/${v.id}`, fd); } catch { /* keep the live clips */ }
       }
       L.pcm = [];

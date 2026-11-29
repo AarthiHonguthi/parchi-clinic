@@ -17,7 +17,8 @@ from app.providers.base import ProviderUnavailable
 TIMING_CODES = {"after food", "before food", "empty stomach", "at bedtime"}
 DOSE_RE = re.compile(r"^([01]-[01]-[01]|SOS)$")
 
-SYSTEM = """Turn a Hindi-English doctor-patient talk from a small Indian clinic into JSON.
+SYSTEM = """Turn a doctor-patient talk from a small Indian clinic into JSON. It is Hindi-English,
+or English (sometimes translated by a speech model from Telugu or Kannada, so wording can be rough).
 Lines are numbered, in order. Each has a best guess of who said it ("likely Doctor" or
 "likely Patient", from the voice and the words); a "voice N" tag means lines with the same number
 came from the same voice. Keep the guess unless the content clearly shows the other person said
@@ -33,7 +34,9 @@ Return exactly:
 Rules: list only medicines the DOCTOR prescribes. Never add a medicine that was not said.
 Never guess a dose or days: use null when not said.
 Do not translate or correct spellings in "heard".
-"subah shaam" = 1-0-1, "teeno time" = 1-1-1, "raat ko ek" = 0-0-1, "paanch din" = 5."""
+"subah shaam" = 1-0-1, "teeno time" = 1-1-1, "raat ko ek" = 0-0-1, "paanch din" = 5.
+"day and night" = 1-0-1, "three times" = 1-1-1, "after meals" or "after lunch" = after food,
+"use for three days" = 3. "Come back after 3 days" is a follow-up, not days."""
 
 
 def _own_words(text: str, heard: str, match) -> tuple[str, bool]:
@@ -154,6 +157,32 @@ def check(
     return "green", None, qty
 
 
+def _plain_name(heard: str) -> str:
+    return re.sub(r"\b\d+\s?(mg|ml|g)?\b", "", shelf.normalise(heard)).strip()
+
+
+def missed_items(model: list[RawItem], by_rules: list[RawItem], match) -> list[RawItem]:
+    """Rule-parser rows the model did not already list. "Paracetamol" is the same row as the
+    model's "paracetamol 500": same shelf medicine, same name without the strength, or a shared
+    shelf option all count as already listed."""
+    ids: set[int] = set()
+    names: set[str] = set()
+    for i in model:
+        m = match(i.heard)
+        ids.update(o["medicine_id"] for o in m.options)
+        if m.medicine_id:
+            ids.add(m.medicine_id)
+        names.add(_plain_name(i.heard))
+    out = []
+    for i in by_rules:
+        m = match(i.heard)
+        mine = {m.medicine_id} if m.medicine_id else {o["medicine_id"] for o in m.options}
+        if mine & ids or _plain_name(i.heard) in names:
+            continue
+        out.append(i)
+    return out
+
+
 def build(conn: sqlite3.Connection, lines: list[dict]) -> tuple[dict, str, str]:
     """Returns (draft, provider, raw_json). Lines are updated in place with corrected speakers."""
     by_rules = rules.extract([dict(ln) for ln in lines], shelf.name_matcher(conn))
@@ -163,13 +192,7 @@ def build(conn: sqlite3.Connection, lines: list[dict]) -> tuple[dict, str, str]:
         # The model sometimes skips a medicine the doctor clearly said (seen live: "sets in",
         # "Azee thral"). Anything the shelf matcher finds in the doctor's lines that the model
         # missed is added; the doctor still verifies every row before approving.
-        match = shelf.name_matcher(conn)
-        have = {match(i.heard).medicine_id or shelf.normalise(i.heard) for i in raw.items}
-        missed = [
-            i
-            for i in by_rules.items
-            if (match(i.heard).medicine_id or shelf.normalise(i.heard)) not in have
-        ]
+        missed = missed_items(raw.items, by_rules.items, shelf.name_matcher(conn))
         if missed:
             raw.items += missed
             added = {shelf.normalise(i.heard) for i in missed}
