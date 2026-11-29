@@ -32,7 +32,9 @@ this records what is left.
 - [x] Groq Whisper + Llama with browser speech and rule parser fallbacks; browser voice for the patient note.
 - [x] Approve gate on the server, FIFO give that skips expired batches, idempotent bill, low-stock warning.
 - [x] "Same as last time", spoken phone numbers, drug-name error rate on the doctor dashboard.
-- [ ] Voice corrections ("Dolo nahi, Crocin") as structured edits.
+- [x] Voice corrections ("Dolo nahi, Crocin") as structured edits. (plan 0003 D7)
+- [ ] Voice corrections: one correction per sentence for now; "Dolo nahi Crocin, aur Azithral
+      teen din" needs two tries. The rule parser has no dose word for "ek roz" (once a day).
 - [ ] Pending balance follow-up ("aapki baaki dawai aa gayi") when stock arrives; stock-in screen.
 - [ ] Course-end check-in, referral summary, reminders (deck: next steps).
 - [ ] Test Groq Whisper on real Hinglish recordings; tune the dose-word hint and the rule parser.

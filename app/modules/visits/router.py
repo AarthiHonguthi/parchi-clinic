@@ -57,6 +57,17 @@ class NewItem(BaseModel):
     days: int | None = Field(default=None, ge=1, le=365)
 
 
+class Correction(BaseModel):
+    text: str = Field(min_length=1, max_length=300)
+    apply: bool = False
+
+
+@router.post("/visits/{visit_id}/correct")
+def correct(visit_id: int, body: Correction):
+    """Doctor's spoken correction. apply=false shows what would change; apply=true changes it."""
+    return _run(service.correct, visit_id, body.text, body.apply)
+
+
 @router.post("/patients/register")
 def register(body: Register):
     phone = (

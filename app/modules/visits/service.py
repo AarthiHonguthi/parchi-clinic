@@ -399,6 +399,138 @@ def add_item(
     return visit(conn, visit_id)
 
 
+# ---------- voice corrections ----------
+
+TIMING_WORDS = {
+    "after food": "khane ke baad",
+    "before food": "khane se pehle",
+    "empty stomach": "khali pet",
+    "at bedtime": "sone se pehle",
+}
+
+
+def _label(op: dict, rows: dict[int, dict], match) -> str:
+    """One line the doctor reads before saying yes."""
+    row = rows.get(op.get("item_id"))
+    name = (row["brand"] or row["heard"]) if row else ""
+    parts = [
+        op.get("dose"),
+        TIMING_WORDS.get(op.get("timing"), op.get("timing")),
+        op.get("days") and f"{op['days']} din",
+    ]
+    extra = ", ".join(str(p) for p in parts if p)
+    if op["op"] in ("replace", "add"):
+        m = match(op["heard"])
+        target = m.brand or op["heard"]
+        note = "" if m.status == "green" else " (shelf pe pakka nahi, row check karein)"
+        if op["op"] == "replace":
+            return f"{name} → {target}{', ' + extra if extra else ''}{note}"
+        return f"Jodega: {target}{', ' + extra if extra else ''}{note}"
+    if op["op"] == "remove":
+        return f"Hatega: {name}"
+    changes = [f"{k} {row[k] or '–'} → {op[k]}" for k in ("dose", "timing", "days") if k in op]
+    return f"{name}: " + ", ".join(changes)
+
+
+def _set_heard(conn, visit_id: int, item: dict, heard: str, m, fields: dict) -> None:
+    """Point a row at a name the shelf does not match cleanly: yellow with options, or red."""
+    merged = {k: fields.get(k, item[k]) for k in ("dose", "timing", "days")}
+    status, flag, qty = extraction.check_item(conn, None, merged["dose"], merged["days"], m.status)
+    conn.execute(
+        """UPDATE rx_item SET heard = ?, medicine_id = NULL, status = ?, flag_reason = ?,
+           options_json = ?, dose = ?, timing = ?, days = ?, qty = ? WHERE id = ?""",
+        (
+            heard,
+            status,
+            flag,
+            json.dumps(m.options if m.status == "yellow" else []),
+            merged["dose"],
+            merged["timing"],
+            merged["days"],
+            qty,
+            item["id"],
+        ),
+    )
+    _log_edit(conn, visit_id, item["id"], "medicine", item["brand"] or item["heard"], heard)
+
+
+def _add_heard(conn, visit_id: int, heard: str, m, fields: dict) -> None:
+    status, flag, qty = extraction.check_item(
+        conn, None, fields.get("dose"), fields.get("days"), m.status
+    )
+    pos = len(items(conn, visit_id)) + 1
+    item_id = conn.execute(
+        """INSERT INTO rx_item (clinic_id, visit_id, position, heard, status, flag_reason,
+           options_json, dose, timing, days, qty, confidence) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            C,
+            visit_id,
+            pos,
+            heard,
+            status,
+            flag,
+            json.dumps(m.options if m.status == "yellow" else []),
+            fields.get("dose"),
+            fields.get("timing"),
+            fields.get("days"),
+            qty,
+            m.score / 100,
+        ),
+    ).lastrowid
+    _log_edit(conn, visit_id, item_id, "added", None, heard)
+
+
+def correct(conn: sqlite3.Connection, visit_id: int, text: str, apply: bool) -> dict:
+    """Preview (apply=False) or apply a spoken correction. Preview never changes anything.
+    Apply re-reads the sentence against the current draft, so what is applied is what is shown
+    for the draft as it is now. Every change goes through the same edit log as a tap."""
+    v = visit(conn, visit_id)
+    _require(v, "draft")
+    plan = extraction.parse_correction(conn, text, v["items"])
+    rows = {i["id"]: i for i in v["items"]}
+    match = shelf.name_matcher(conn)
+    for op in plan["ops"]:
+        op["label"] = _label(op, rows, match)
+    out = {"text": text, "ops": plan["ops"], "message": plan["message"], "applied": False}
+    if not apply or not plan["ops"]:
+        return out
+    for op in plan["ops"]:
+        fields = {k: op[k] for k in ("dose", "timing", "days") if k in op}
+        if op["op"] == "remove":
+            remove_item(conn, visit_id, op["item_id"])
+        elif op["op"] == "set":
+            update_item(conn, visit_id, op["item_id"], fields)
+        elif op["op"] == "replace":
+            m = match(op["heard"])
+            if m.status == "green":
+                update_item(conn, visit_id, op["item_id"], {"medicine_id": m.medicine_id} | fields)
+            else:
+                with transaction(conn):
+                    _set_heard(conn, visit_id, rows[op["item_id"]], op["heard"], m, fields)
+        elif op["op"] == "add":
+            m = match(op["heard"])
+            if m.status == "green":
+                add_item(
+                    conn,
+                    visit_id,
+                    m.medicine_id,
+                    fields.get("dose"),
+                    fields.get("timing"),
+                    fields.get("days"),
+                )
+            else:
+                with transaction(conn):
+                    _add_heard(conn, visit_id, op["heard"], m, fields)
+    audit(
+        conn,
+        "doctor",
+        "voice_correction",
+        f"visit:{visit_id}",
+        after=[o["label"] for o in plan["ops"]],
+    )
+    return out | {"applied": True, "visit": visit(conn, visit_id)}
+
+
 def approve(conn: sqlite3.Connection, visit_id: int) -> dict:
     """The safety gate. Enforced here on the server, not by hiding a button."""
     v = visit(conn, visit_id)

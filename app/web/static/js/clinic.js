@@ -456,6 +456,40 @@ function recording(v, box) {
   t.scrollTop = t.scrollHeight;
 }
 
+// Voice correction: show what will change, apply only on the doctor's yes
+function wireCorrection(v, box) {
+  const input = $("#d-fix", box);
+  const plan = $("#d-plan", box);
+  const check = async (text) => {
+    text = text.trim();
+    if (!text) return;
+    input.value = text;
+    try {
+      const p = await api("POST", `/api/visits/${v.id}/correct`, { text });
+      if (!p.ops.length) { plan.innerHTML = `<div class="fix-msg">${esc(p.message)}</div>`; return; }
+      plan.innerHTML = `<div class="fix-plan"><div class="muted">Ye badlega:</div>${p.ops.map((o) => `<div class="fix-op">${esc(o.label)}</div>`).join("")}
+        <div class="row" style="margin-top:8px"><button class="btn sm" id="d-apply">${icon("check")} Haan, badlo</button><button class="btn sm ghost" id="d-cancel">Rehne do</button></div></div>`;
+      $("#d-cancel", box).onclick = () => { plan.innerHTML = ""; input.value = ""; };
+      $("#d-apply", box).onclick = async () => {
+        try {
+          const r = await api("POST", `/api/visits/${v.id}/correct`, { text, apply: true });
+          toast(r.ops.map((o) => o.label).join(" · "));
+          draft(r.visit, box);
+        } catch (e) { toast(e.message); }
+      };
+    } catch (e) { toast(e.message); }
+  };
+  $("#d-check", box).onclick = () => check(input.value);
+  input.onkeydown = (e) => { if (e.key === "Enter") check(input.value); };
+  $("#d-mic", box).onclick = async (e) => {
+    const b = e.currentTarget;
+    b.classList.add("on");
+    const said = await listenOnce();
+    b.classList.remove("on");
+    said ? check(said) : toast("Saaf nahi suna, dobara boliye");
+  };
+}
+
 async function draft(v, box) {
   if (!S.shelf.length) S.shelf = await api("GET", "/api/shelf");
   const blocked = v.items.some((i) => i.status !== "green");
@@ -467,6 +501,12 @@ async function draft(v, box) {
       <div><div class="muted">Findings</div><b>${esc(v.findings || "–")}</b>${v.diagnosis ? `<div class="muted">Diagnosis: ${esc(v.diagnosis)}</div>` : ""}</div></div>
     ${v.patient_mentioned.length ? `<div style="margin-bottom:12px"><span class="muted">Patient mentioned (not prescribed):</span> ${v.patient_mentioned.map((x) => `<span class="chip">${esc(x)}</span>`).join("")}</div>` : ""}
     ${v.items.map(rxRow).join("") || empty("pill", "No medicines heard.")}
+    <div class="fix">
+      <div class="row" style="flex-wrap:nowrap"><button class="mic" id="d-mic" title="Bolkar theek karein">${icon("mic")}</button>
+        <input id="d-fix" placeholder='Bolkar ya likhkar theek karein: "Dolo nahi, Crocin", "Azithral teen din", "Cetzine hata do"'>
+        <button class="btn ghost" id="d-check">Check</button></div>
+      <div id="d-plan"></div>
+    </div>
     <div class="row" style="margin-top:6px;flex-wrap:nowrap"><select id="d-add" style="max-width:320px"><option value="">+ Add a medicine from the shelf</option>
       ${S.shelf.map((m) => `<option value="${m.id}">${esc(m.brand)} (${m.stock} in stock)</option>`).join("")}</select>
       <span class="spacer"></span><button class="btn lg" id="d-ok" ${blocked || !v.items.length ? "disabled" : ""}>${icon("check")} Approve and send</button></div>
@@ -477,6 +517,7 @@ async function draft(v, box) {
   $$("[data-field]", box).forEach((el) => (el.onchange = () => patch(el.dataset.item, { [el.dataset.field]: el.dataset.field === "days" ? (el.value ? Number(el.value) : null) : el.value || null })));
   $$("[data-del]", box).forEach((b) => (b.onclick = async () => draft(await api("DELETE", `/api/visits/${v.id}/items/${b.dataset.del}`), box)));
   $("#d-add").onchange = async (e) => { if (e.target.value) draft(await api("POST", `/api/visits/${v.id}/items`, { medicine_id: Number(e.target.value) }), box); };
+  wireCorrection(v, box);
   $("#d-ok").onclick = async () => {
     try { await api("POST", `/api/visits/${v.id}/approve`); toast("Approved and sent to the pharmacist"); S.visitId = null; go("consult"); } catch (e) { toast(e.message); }
   };

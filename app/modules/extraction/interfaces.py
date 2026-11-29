@@ -2,11 +2,12 @@
 
 import sqlite3
 
-from app.modules.extraction import dose, rules, service, voices, words
+from app.modules.extraction import corrections, dose, rules, service, voices, words
 from app.modules.shelf import interfaces as shelf
 
 __all__ = [
     "assign_voices",
+    "parse_correction",
     "guess_speaker",
     "build_draft",
     "check_item",
@@ -22,10 +23,21 @@ def build_draft(conn: sqlite3.Connection, lines: list[dict]) -> tuple[dict, str,
 
 
 def check_item(
-    conn: sqlite3.Connection, medicine_id: int | None, dose_code: str | None, days: int | None
+    conn: sqlite3.Connection,
+    medicine_id: int | None,
+    dose_code: str | None,
+    days: int | None,
+    match_status: str = "green",
 ) -> tuple[str, str | None, int | None]:
-    """(status, flag_reason, qty) for one row after the doctor edits it."""
-    return service.check(conn, medicine_id, dose_code, days)
+    """(status, flag_reason, qty) for one row after the doctor edits it. With no medicine_id,
+    match_status "yellow" means two close shelf options, anything else means not on shelf."""
+    return service.check(conn, medicine_id, dose_code, days, match_status)
+
+
+def parse_correction(conn: sqlite3.Connection, text: str, rows: list[dict]) -> dict:
+    """{"ops": [...], "message": str | None} for a spoken correction. Changes nothing."""
+    plan = corrections.parse(text, rows, shelf.name_matcher(conn))
+    return {"ops": plan.ops, "message": plan.message}
 
 
 def quantity(dose_code: str | None, days: int | None) -> int | None:
