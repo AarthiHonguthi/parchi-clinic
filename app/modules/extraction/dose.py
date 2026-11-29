@@ -224,3 +224,19 @@ def repair(text: str) -> tuple[str, list[tuple[str, str]]]:
             out.append(tok)
             prev = tok
     return "".join(out), changes
+
+
+_ML = re.compile(r"(\d+(?:\.\d+)?)\s*(?:ml|m\.l\.?|mili|milli|ml\.)(?![a-z])")
+_ML_WORDS = re.compile(r"\b([a-z]+)\s+(?:ml|mili|milli)\b")
+
+
+def amount_ml(text: str) -> float | None:
+    """Spoken amount per dose of a liquid: "10 ml", "paanch ml", "2.5 ml". None if not said."""
+    t = text.lower()
+    m = _ML.search(t)
+    if m:
+        return float(m.group(1))
+    w = _ML_WORDS.search(t)
+    if w and number(w.group(1)):
+        return float(number(w.group(1)))
+    return None

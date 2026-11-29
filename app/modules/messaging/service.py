@@ -88,7 +88,12 @@ def medicine_line(item: dict) -> str:
     """One line of the WhatsApp medicine list: packet number, brand, dose."""
     dose = ", ".join(
         str(x)
-        for x in (item.get("dose"), item.get("timing"), item.get("days") and f"{item['days']} din")
+        for x in (
+            item.get("amount") and item.get("unit") == "ml" and f"{item['amount']:g} ml",
+            item.get("dose"),
+            item.get("timing"),
+            item.get("days") and f"{item['days']} din",
+        )
         if x
     )
     line = f"Packet {item.get('packet_no') or '-'}: {item['brand']}"

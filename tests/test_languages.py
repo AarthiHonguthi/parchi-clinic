@@ -86,8 +86,12 @@ def test_medicines_from_the_telugu_visit_are_on_the_shelf_and_syrup_is_one_bottl
 
     with session() as conn:
         ids = dict(conn.execute("SELECT brand, id FROM medicine").fetchall())
-        status, flag, qty = check(conn, ids["Alex Syrup"], "1-1-1", 3)
+        status, flag, qty = check(conn, ids["Alex Syrup"], "1-1-1", 3, "green", 10, "ml")
         assert (status, flag, qty) == ("green", None, 1)  # 9 spoonfuls, one bottle
+        # A syrup with no ml per dose is never guessed.
+        assert check(conn, ids["Alex Syrup"], "1-1-1", 3)[:2] == ("yellow", "Missing ml per dose")
+        # Two tablets a dose doubles what leaves the shelf.
+        assert check(conn, ids["Aspirin 325"], "1-0-1", 3, "green", 2, "tab")[2] == 12
         assert check(conn, ids["Aspirin 325"], "1-0-1", 3)[2] == 6
         assert check(conn, None, "1-0-1", 3)[:2] == ("red", "Not on shelf")
     assert match("aspirin", SHELF).brand == "Aspirin 325"
@@ -117,3 +121,42 @@ def test_doctor_adds_a_medicine_the_shelf_does_not_have(client, anon):
             (f"medicine:{med['id']}",),
         ).fetchone()
         assert audit["actor"] == "doctor"
+
+
+@pytest.mark.parametrize(
+    ("text", "ml"),
+    [
+        ("alex syrup 10 ml 3 times", 10.0),
+        ("syrup 2.5ml raat ko", 2.5),
+        ("paanch ml subah", 5.0),
+        ("dolo 650 subah shaam", None),
+        ("crocin 500 mg", None),
+    ],
+)
+def test_ml_per_dose_is_read_from_the_words(text, ml):
+    assert dose.amount_ml(text) == ml
+
+
+def test_doctor_sets_ml_on_a_syrup_row(client):
+    pid = client.post(
+        "/api/patients/register", json={"phone": "9812300088", "name": "Ravi"}
+    ).json()["patient"]["id"]
+    client.post(f"/api/patients/{pid}/consent", json={"yes": True})
+    vid = client.post(f"/api/patients/{pid}/queue").json()["id"]
+    client.post(f"/api/visits/{vid}/start")
+    client.post(
+        f"/api/visits/{vid}/lines",
+        json={"speaker": "Doctor", "text": "Alex syrup teeno time teen din"},
+    )
+    v = client.post(f"/api/visits/{vid}/end").json()
+    v = client.get(f"/api/visits/{vid}").json()
+    row = next(i for i in v["items"] if i["brand"] == "Alex Syrup")
+    assert (row["status"], row["flag_reason"]) == ("yellow", "Missing ml per dose")
+    r = client.patch(f"/api/visits/{vid}/items/{row['id']}", json={"amount": 10, "unit": "ml"})
+    row = next(i for i in r.json()["items"] if i["id"] == row["id"])
+    assert (row["status"], row["qty"], row["amount"], row["unit"]) == ("green", 1, 10, "ml")
+    assert "10 ml" in row["voice_line"]
+    assert (
+        client.patch(f"/api/visits/{vid}/items/{row['id']}", json={"unit": "spoon"}).status_code
+        == 422
+    )

@@ -29,10 +29,12 @@ def check_item(
     dose_code: str | None,
     days: int | None,
     match_status: str = "green",
+    amount: float | None = None,
+    unit: str | None = None,
 ) -> tuple[str, str | None, int | None]:
     """(status, flag_reason, qty) for one row after the doctor edits it. With no medicine_id,
     match_status "yellow" means two close shelf options, anything else means not on shelf."""
-    return service.check(conn, medicine_id, dose_code, days, match_status)
+    return service.check(conn, medicine_id, dose_code, days, match_status, amount, unit)
 
 
 def parse_correction(conn: sqlite3.Connection, text: str, rows: list[dict]) -> dict:
@@ -56,9 +58,15 @@ def voice_note_line(
     dose_code: str | None,
     timing: str | None,
     days: int | None,
+    amount: float | None = None,
+    unit: str | None = None,
 ) -> str:
     """Fixed template, filled only with approved fields. Never free LLM text."""
     parts = [f"Ye {colour or ''} {words.FORM_RO.get(form, 'dawai')}".replace("  ", " "), brand]
+    if amount and unit == "ml":
+        parts.append(f"{amount:g} ml")
+    elif amount and amount != 1:
+        parts.append(f"{amount:g} goli")
     if dose_code:
         parts.append(words.SLOTS_RO.get(dose_code, dose_code))
     if timing:

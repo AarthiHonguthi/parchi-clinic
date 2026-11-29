@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
@@ -53,6 +55,8 @@ class ItemChange(BaseModel):
     dose: str | None = None
     timing: str | None = None
     days: int | None = Field(default=None, ge=1, le=365)
+    amount: float | None = Field(default=None, gt=0, le=100)  # tablets or ml per dose
+    unit: Literal["tab", "ml"] | None = None
 
 
 class NewItem(BaseModel):

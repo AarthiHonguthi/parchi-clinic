@@ -92,7 +92,14 @@ def items(conn: sqlite3.Connection, visit_id: int) -> list[dict]:
         d["options"] = json.loads(d.pop("options_json") or "[]")
         d["voice_line"] = (
             extraction.voice_note_line(
-                d["colour"], d["form"] or "tablet", d["brand"], d["dose"], d["timing"], d["days"]
+                d["colour"],
+                d["form"] or "tablet",
+                d["brand"],
+                d["dose"],
+                d["timing"],
+                d["days"],
+                d["amount"],
+                d["unit"],
             )
             if d["brand"]
             else None
@@ -239,8 +246,9 @@ def _write_items(conn: sqlite3.Connection, visit_id: int, rows: list[dict]) -> N
     for i, it in enumerate(rows, start=1):
         conn.execute(
             """INSERT INTO rx_item (clinic_id, visit_id, position, heard, medicine_id, status,
-               flag_reason, confidence, options_json, dose, timing, days, qty, evidence)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               flag_reason, confidence, options_json, dose, timing, days, qty, evidence, amount,
+               unit)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 C,
                 visit_id,
@@ -256,6 +264,8 @@ def _write_items(conn: sqlite3.Connection, visit_id: int, rows: list[dict]) -> N
                 it.get("days"),
                 it.get("qty"),
                 it.get("evidence"),
+                it.get("amount"),
+                it.get("unit"),
             ),
         )
 
@@ -297,7 +307,15 @@ def same_as_last(conn: sqlite3.Connection, visit_id: int) -> dict:
         raise VisitError("No earlier prescription for this patient", 404)
     rows = []
     for it in last["items"]:
-        status, flag, qty = extraction.check_item(conn, it["medicine_id"], it["dose"], it["days"])
+        status, flag, qty = extraction.check_item(
+            conn,
+            it["medicine_id"],
+            it["dose"],
+            it["days"],
+            "green",
+            it.get("amount"),
+            it.get("unit"),
+        )
         rows.append(
             it
             | {"status": status, "flag_reason": flag, "qty": qty, "options": [], "confidence": 1.0}
@@ -338,7 +356,8 @@ def update_item(conn: sqlite3.Connection, visit_id: int, item_id: int, changes: 
     v = visit(conn, visit_id)
     _require(v, "draft")
     it = _item(conn, visit_id, item_id)
-    new = {k: changes[k] for k in ("medicine_id", "dose", "timing", "days") if k in changes}
+    keys = ("medicine_id", "dose", "timing", "days", "amount", "unit")
+    new = {k: changes[k] for k in keys if k in changes}
     with transaction(conn):
         for k, val in new.items():
             if val != it[k]:
@@ -347,17 +366,24 @@ def update_item(conn: sqlite3.Connection, visit_id: int, item_id: int, changes: 
                 )
         merged = it | new
         status, flag, qty = extraction.check_item(
-            conn, merged["medicine_id"], merged["dose"], merged["days"]
+            conn,
+            merged["medicine_id"],
+            merged["dose"],
+            merged["days"],
+            "green",
+            merged["amount"],
+            merged["unit"],
         )
         conn.execute(
-            """UPDATE rx_item SET medicine_id = ?, dose = ?, timing = ?, days = ?, qty = ?,
-               status = ?,
-               flag_reason = ? WHERE id = ?""",
+            """UPDATE rx_item SET medicine_id = ?, dose = ?, timing = ?, days = ?, amount = ?,
+               unit = ?, qty = ?, status = ?, flag_reason = ? WHERE id = ?""",
             (
                 merged["medicine_id"],
                 merged["dose"],
                 merged["timing"],
                 merged["days"],
+                merged["amount"],
+                merged["unit"],
                 qty,
                 status,
                 flag,

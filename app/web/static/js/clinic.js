@@ -656,7 +656,14 @@ async function draft(v, box) {
   </div>`;
   const patch = async (id, change) => { try { draft(await api("PATCH", `/api/visits/${v.id}/items/${id}`, change), box); } catch (e) { toast(e.message); } };
   $$("[data-opt]", box).forEach((b) => (b.onclick = () => patch(b.dataset.item, { medicine_id: Number(b.dataset.opt) })));
-  $$("[data-field]", box).forEach((el) => (el.onchange = () => patch(el.dataset.item, { [el.dataset.field]: el.dataset.field === "days" ? (el.value ? Number(el.value) : null) : el.value || null })));
+  const numeric = new Set(["days", "amount"]);
+  $$("[data-field]", box).forEach((el) => (el.onchange = () => {
+    const f = el.dataset.field;
+    const change = { [f]: numeric.has(f) ? (el.value ? Number(el.value) : null) : el.value || null };
+    // Switching tab and ml keeps the number typed next to it.
+    if (f === "unit") { const a = $(`[data-field="amount"][data-item="${el.dataset.item}"]`, box); change.amount = a && a.value ? Number(a.value) : null; }
+    patch(el.dataset.item, change);
+  }));
   $$("[data-del]", box).forEach((b) => (b.onclick = async () => draft(await api("DELETE", `/api/visits/${v.id}/items/${b.dataset.del}`), box)));
   $$("[data-rename]", box).forEach((b) => (b.onclick = () => renameRow(b, v, box, patch)));
   $("#d-add").onchange = async (e) => { if (e.target.value) draft(await api("POST", `/api/visits/${v.id}/items`, { medicine_id: Number(e.target.value) }), box); };
@@ -753,8 +760,26 @@ function rxRow(i) {
       <span class="spacer"></span><span class="badge ${i.status}">${i.status}</span><button class="icon-btn" data-del="${i.id}" title="Remove">${icon("x")}</button></div>
     ${i.status === "yellow" && !i.medicine_id && i.options.length ? `<div class="row" style="margin-top:10px"><span class="muted">Which one?</span>${i.options.map((o) => `<button class="opt" data-item="${i.id}" data-opt="${o.medicine_id}">${esc(o.brand)}</button>`).join("")}</div>` : ""}
     <div class="fields">${sel("dose", DOSES, i.dose)}${sel("timing", TIMINGS, i.timing)}
-      <input type="number" min="1" max="365" data-item="${i.id}" data-field="days" value="${i.days ?? ""}" placeholder="days?" class="${i.days ? "" : "missing"}">
-      <span class="muted">Qty ${i.qty ?? "?"}</span></div></div>`;
+      ${amountField(i)}
+      <label class="days ${i.days ? "" : "missing"}"><input type="number" min="1" max="365" data-item="${i.id}" data-field="days" value="${i.days ?? ""}" placeholder="?"><span>days</span></label>
+      <span class="qty">${qtyText(i)}</span></div></div>`;
+}
+
+/* Per dose: tablets by count, syrups in ml. A syrup with no ml is marked missing, never guessed. */
+function amountField(i) {
+  const liquid = i.form === "syrup";
+  const unit = i.unit || (liquid ? "ml" : "tab");
+  const val = i.amount ?? (unit === "tab" ? 1 : "");
+  const miss = unit === "ml" && !i.amount;
+  return `<div class="amt ${miss ? "missing" : ""}" title="How much each time">
+    <input type="number" min="0.5" max="100" step="0.5" data-item="${i.id}" data-field="amount" value="${val}" placeholder="?">
+    <select data-item="${i.id}" data-field="unit" class="unit"><option value="tab" ${unit === "tab" ? "selected" : ""}>tab</option><option value="ml" ${unit === "ml" ? "selected" : ""}>ml</option></select></div>`;
+}
+
+function qtyText(i) {
+  if (i.qty == null) return "Qty ?";
+  if (i.form === "syrup") return `${i.qty} bottle${i.qty > 1 ? "s" : ""}`;
+  return `Qty ${i.qty} tab`;
 }
 
 // ---------- pharmacist ----------

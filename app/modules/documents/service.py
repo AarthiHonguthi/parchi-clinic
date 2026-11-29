@@ -45,9 +45,12 @@ def render(conn: sqlite3.Connection, v: dict, for_patient: bool = False) -> str:
         if not i.get("brand"):
             continue
         qty = i.get("qty_given") or i.get("qty") or ""
+        if qty and i.get("form") == "syrup":
+            qty = f"{qty} bottle"
+        per = f"{i['amount']:g} {i['unit']} · " if i.get("amount") and i.get("unit") == "ml" else ""
         rows.append(
             f'<tr><td class="n">{i.get("packet_no") or n}</td><td><b>{e(i["brand"])}</b></td>'
-            f"<td>{e(i.get('dose') or '')}</td><td>{e(i.get('timing') or '')}</td>"
+            f"<td>{e(per + (i.get('dose') or ''))}</td><td>{e(i.get('timing') or '')}</td>"
             f'<td class="n">{i.get("days") or ""}</td><td class="n">{qty}</td></tr>'
             f'<tr class="say"><td></td><td colspan="5">{e(i.get("voice_line") or "")}</td></tr>'
         )

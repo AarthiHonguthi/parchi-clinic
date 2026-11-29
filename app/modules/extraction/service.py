@@ -1,6 +1,7 @@
 """Transcript to a checked draft. AI understands, code decides, the doctor approves."""
 
 import json
+import math
 import re
 import sqlite3
 from dataclasses import asdict
@@ -138,20 +139,30 @@ def check(
     dose: str | None,
     days: int | None,
     match_status: str = "green",
+    amount: float | None = None,
+    unit: str | None = None,
 ) -> tuple[str, str | None, int | None]:
-    """Status, flag and quantity for one row. Safety rules live here, not in a model."""
+    """Status, flag and quantity for one row. Safety rules live here, not in a model.
+
+    Quantity is what leaves the shelf: tablets (doses x days x tablets per dose), or one bottle
+    for a syrup. A syrup with no ml per dose is flagged, never guessed."""
     qty = dose_parser.quantity(dose, days)
+    if qty and unit == "tab" and amount:
+        qty = math.ceil(qty * amount)
     if medicine_id is None:
         if match_status == "yellow":
             return "yellow", "Confirm medicine", qty
         return "red", "Not on shelf", qty
     med = shelf.medicine(conn, medicine_id)
-    if qty and med and med.get("form") == "syrup":
-        qty = 1  # one bottle covers a course; doses are spoonfuls, not bottles
+    liquid = bool(med and med.get("form") == "syrup")
+    if liquid:
+        qty = 1 if qty else None  # one bottle covers a course; doses are spoonfuls, not bottles
     stock = shelf.stock_by_medicine(conn).get(medicine_id, {"usable": 0, "expired": 0})
     if stock["usable"] <= 0 and stock["expired"] > 0:
         return "red", "Expired, do not give", qty
     missing = [name for name, val in (("dose", dose), ("days", days)) if not val]
+    if liquid and not amount:
+        missing.append("ml per dose")
     if missing:
         return "yellow", f"Missing {' and '.join(missing)}", qty
     if stock["usable"] <= 0:
@@ -216,8 +227,15 @@ def build(conn: sqlite3.Connection, lines: list[dict]) -> tuple[dict, str, str]:
     for it in raw.items:
         m = match(it.heard)
         medicine_id = None if it.outside else m.medicine_id
+        ml = dose_parser.amount_ml(it.evidence or it.heard or "")
         status, flag, qty = check(
-            conn, medicine_id, it.dose, it.days, "red" if it.outside else m.status
+            conn,
+            medicine_id,
+            it.dose,
+            it.days,
+            "red" if it.outside else m.status,
+            ml,
+            "ml" if ml else None,
         )
         if it.doubt and status == "green":
             status, flag = "yellow", it.doubt
@@ -234,6 +252,8 @@ def build(conn: sqlite3.Connection, lines: list[dict]) -> tuple[dict, str, str]:
                 "timing": it.timing,
                 "days": it.days,
                 "qty": qty,
+                "amount": ml,
+                "unit": "ml" if ml else None,
             }
         )
     draft = {
