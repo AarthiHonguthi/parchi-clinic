@@ -6,7 +6,7 @@ const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const rupees = (paise) => "₹" + (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const initials = (name) => String(name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
-const AVATAR_COLOURS = ["#0f766e", "#2563eb", "#7c3aed", "#db2777", "#ea580c", "#0891b2", "#65a30d"];
+const AVATAR_COLOURS = ["#216fb3", "#3287b3", "#183847", "#2bb7c8", "#7c3aed", "#db2777", "#ea580c"];
 const avatar = (name, cls = "") => `<span class="avatar ${cls}" style="background:${AVATAR_COLOURS[[...String(name || "")].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLOURS.length]}">${esc(initials(name))}</span>`;
 const when = (ts) => {
   if (!ts) return "";

@@ -11,9 +11,19 @@ from fastapi import HTTPException, Request
 from app.db import session
 from app.modules.auth import service
 
-__all__ = ["ANY_STAFF", "require", "sign", "verify"]
+__all__ = ["ANY_STAFF", "require", "sign", "signed_in", "verify"]
 
 ANY_STAFF = service.ROLES
+
+
+def signed_in(request: Request) -> dict | None:
+    """The signed-in staff member, or None. For pages that redirect to sign-in instead of a 401."""
+    data = service.read_token(request.cookies.get(service.COOKIE))
+    if not data:
+        return None
+    with session() as conn:
+        staff = service.staff_by_id(conn, data["id"])
+    return staff if staff and staff["role"] == data["role"] else None
 
 
 def require(*roles: str) -> Callable[[Request], dict]:

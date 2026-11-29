@@ -3,13 +3,13 @@ import contextlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import db, seed
 from app.config import key_status
-from app.modules.auth.interfaces import require
+from app.modules.auth.interfaces import require, signed_in
 from app.modules.auth.router import router as auth
 from app.modules.documents.router import router as documents
 from app.modules.extraction.router import router as speech
@@ -89,9 +89,11 @@ def login_page():
     return FileResponse(WEB / "login.html")
 
 
-@app.get("/clinic")
-def clinic():
-    """The clinic's own dashboard: compounder, doctor, pharmacist."""
+@app.get("/clinic", response_model=None)
+def clinic(request: Request) -> FileResponse | RedirectResponse:
+    """The clinic's own dashboard: compounder, doctor, pharmacist. Signed-in staff only."""
+    if not signed_in(request):
+        return RedirectResponse("/login", status_code=303)
     return FileResponse(WEB / "clinic.html")
 
 

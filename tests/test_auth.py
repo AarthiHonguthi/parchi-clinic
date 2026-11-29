@@ -26,6 +26,14 @@ def test_public_pages_stay_open(anon):
     assert anon.get("/api/auth/staff").status_code == 200
 
 
+def test_dashboard_page_sends_strangers_to_sign_in(anon):
+    r = anon.get("/clinic", follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"] == "/login"
+    sign_in(anon, "compounder", "CMP-001")
+    assert anon.get("/clinic", follow_redirects=False).status_code == 200
+
+
 def test_sign_in_any_password_but_real_staff_and_role(anon):
     assert sign_in(anon, "doctor", "DR-001").status_code == 200
     assert anon.get("/api/auth/me").json()["role"] == "doctor"

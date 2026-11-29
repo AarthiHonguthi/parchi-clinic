@@ -1,12 +1,12 @@
 {
   "clinic": {
-    "name": "Anil Clinic & Medical",
-    "doctor_name": "Dr. Anil",
+    "name": "Ashok Clinic & Medical",
+    "doctor_name": "Dr. Ashok",
     "address": "Main Bazaar, near bus stand"
   },
   "staff": [
     {
-      "name": "Dr. Anil",
+      "name": "Dr. Ashok",
       "role": "doctor",
       "login": "DR-001"
     },

@@ -8,12 +8,15 @@ const ROLE_UI = {
   pharmacist: { label: "Pharmacist", icon: "pill", tint: "t-violet" },
 };
 let role = new URLSearchParams(location.search).get("role");
+const staffIds = {};
 
 function pick(r) {
   role = r;
+  // Picking a role fills in that role's staff ID (the demo clinic has one person per role).
+  if (staffIds[r]) $("#sid").value = staffIds[r];
   $$(".role-opt").forEach((b) => b.classList.toggle("on", b.dataset.role === r));
   $("#err").hidden = true;
-  $("#sid").focus();
+  ($("#sid").value ? $("#pw") : $("#sid")).focus();
 }
 
 function fail(msg) {
@@ -23,26 +26,17 @@ function fail(msg) {
 }
 
 (async function init() {
-  // Already signed in: go straight to the dashboard.
-  try {
-    const me = await api("GET", "/api/auth/me");
-    location.replace(`/clinic#${me.role}/dashboard`);
-    return;
-  } catch { /* not signed in */ }
-
+  // The sign-in step always shows here, even with an old session; signing in replaces it.
   $("#roles").innerHTML = Object.entries(ROLE_UI).map(([r, u]) => `<button type="button" class="role-opt" data-role="${r}">
     <span class="ic ${u.tint}">${icon(u.icon)}</span><span>${u.label}</span></button>`).join("");
   $$(".role-opt").forEach((b) => (b.onclick = () => pick(b.dataset.role)));
-  if (ROLE_UI[role]) pick(role);
 
   try {
     const h = await loadHealth();
     if (h.clinic) $("#clinic").textContent = h.clinic.name;
-    const staff = await api("GET", "/api/auth/staff");
-    $("#ids").innerHTML = staff.map((s) => `<button type="button" class="demo-id" data-role="${s.role}" data-id="${esc(s.staff_id)}">
-      <span>${esc(ROLE_UI[s.role]?.label || s.role)}</span><code>${esc(s.staff_id)}</code><span class="muted">${esc(s.name)}</span></button>`).join("");
-    $$(".demo-id").forEach((b) => (b.onclick = () => { pick(b.dataset.role); $("#sid").value = b.dataset.id; $("#pw").focus(); }));
-  } catch { /* the form still works */ }
+    for (const s of await api("GET", "/api/auth/staff")) staffIds[s.role] = staffIds[s.role] || s.staff_id;
+  } catch { /* the form still works; the staff ID is typed */ }
+  if (ROLE_UI[role]) pick(role);
 
   $("#show").onclick = () => { const p = $("#pw"); p.type = p.type === "password" ? "text" : "password"; };
   $("#form").onsubmit = async (e) => {

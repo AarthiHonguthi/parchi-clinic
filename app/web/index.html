@@ -3,64 +3,104 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Parchi Clinic</title>
+  <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
+  <title>Parchi Clinic · Voice prescriptions for small clinics</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/css/landing.css">
 </head>
-<body style="background:radial-gradient(circle at 90% 0%, #d8f3ee 0, transparent 35%), linear-gradient(180deg, #f4faf9, #f3f6f8 60%)">
-  <div class="landing">
-    <div class="top">
-      <div class="logo" style="padding:0"><span class="mark">P</span><div><b>Parchi Clinic</b><span>Voice-first prescriptions</span></div></div>
-      <span id="status"></span>
-    </div>
+<body class="lp">
+  <header class="lp-nav">
+    <a class="logo" href="/" style="padding:0"><span class="mark"><img src="/static/img/logo.svg" alt=""></span><div><b>Parchi Clinic</b><span>Voice-first prescriptions</span></div></a>
+    <nav class="lp-links"><a href="#how">How it works</a><a href="#safety">Safety</a><a href="#demo">Try it</a></nav>
+    <span id="status"></span>
+    <a class="btn" href="/login">Sign in</a>
+  </header>
 
-    <div class="eyebrow">For small-town clinics where the doctor also runs the medicine shelf</div>
-    <h1>The doctor talks.<br><span>The parchi writes itself.</span></h1>
-    <p class="lead">Parchi Clinic listens to the consultation in Hindi-English, drafts the prescription only from medicines on the clinic's own shelf, and waits for the doctor to approve. The pharmacist packs it, stock updates itself, and the patient gets a Hindi voice note with a photo of every medicine.</p>
-
-    <div class="doors">
-      <div class="card door">
-        <span class="ic t-brand">
-          <svg class="i" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
-        </span>
-        <h3>Clinic dashboard</h3>
-        <p class="muted">One workspace for each person in the clinic.</p>
-        <div class="rolelinks">
-          <a class="btn" href="/login?role=compounder">Compounder</a>
-          <a class="btn" href="/login?role=doctor">Doctor</a>
-          <a class="btn" href="/login?role=pharmacist">Pharmacist</a>
+  <section class="lp-hero">
+    <div class="lp-hero-in">
+      <div class="lp-copy">
+        <span class="lp-eyebrow">For clinics where the doctor also runs the medicine shelf</span>
+        <h1>The doctor talks.<br><span>The parchi writes itself.</span></h1>
+        <p>Parchi Clinic listens to the consultation in Hindi-English, drafts the prescription only from medicines on your own shelf, and waits for the doctor to approve. The pharmacist packs it, stock updates itself, and the patient hears what to take, in Hindi.</p>
+        <div class="lp-cta">
+          <a class="btn lg lp-btn-light" href="/login">Open the clinic dashboard</a>
+          <a class="btn lg lp-btn-ghost" href="/phone">See the patient's phone</a>
         </div>
+        <div class="lp-chips"><span>Hindi-English speech</span><span>Doctor approves every line</span><span>Works with no API keys</span></div>
       </div>
-      <div class="card door">
-        <span class="ic t-violet">
-          <svg class="i" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>
-        </span>
-        <h3>Patient's phone (demo)</h3>
-        <p class="muted">What the patient receives on WhatsApp: a voice note in Hindi and a photo of each medicine.</p>
-        <div class="rolelinks"><a class="btn ghost" href="/phone">Open the patient's phone</a></div>
+      <div class="lp-art" aria-hidden="true">
+        <img class="lp-logo" src="/static/img/logo.svg" alt=""><span class="arch a1"></span><span class="arch a2"></span><span class="arch a3"></span><span class="arch a4"></span><span class="arch a5"></span>
+        <div class="float f1">
+          <div class="f-h">Draft parchi <span class="badge green">ready</span></div>
+          <div class="f-row g"><i></i><b>Dolo 650</b><span>1-0-1 · 5 din</span></div>
+          <div class="f-row g"><i></i><b>Azithral 500</b><span>1-0-0 · 3 din</span></div>
+          <div class="f-row y"><i></i><b>Pan 40 or Pan-D?</b><span>tap to choose</span></div>
+        </div>
+        <div class="float f2"><span class="play-dot"></span><div><b>Voice note</b><span>"Ye safed goli, subah aur raat…"</span></div></div>
+        <div class="float f3"><span class="tick">✓</span><div><b>Stock updated</b><span>Oldest batch first</span></div></div>
       </div>
     </div>
+  </section>
 
-    <div class="card">
-      <div class="card-h"><h2>Try the 3-minute demo</h2><span class="muted" style="margin-left:auto">Works with no API keys. Use Chrome for voice.</span></div>
-      <ol class="steps">
-        <li><b>Compounder:</b> type a new patient's phone number and name, ask for consent and send them to the doctor's queue.</li>
-        <li><b>Doctor:</b> open the patient, start the visit and talk, or press <i>Play demo conversation</i>. End the visit. Green rows are confirmed, yellow rows ask you to choose (Pan 40 or Pan-D), red rows are not on the shelf. Approve.</li>
-        <li><b>Doctor, returning patient:</b> Shanti Devi is waiting. Tap <i>Same as last time</i>.</li>
-        <li><b>Pharmacist:</b> say "ready" or tap Ready. Stock comes from the batch that expires first, the expired Pan 40 batch is skipped, and the bill appears.</li>
-        <li><b>Patient's phone:</b> play the Hindi voice note and see the medicine photos.</li>
-      </ol>
+  <section class="lp-sec">
+    <div class="lp-head"><span class="lp-kicker">Today in a small clinic</span><h2>Nothing is written down, so nothing is remembered.</h2></div>
+    <div class="lp-grid4">
+      <div class="card lp-pain"><span class="ic t-blue">✎</span><b>A slip of paper</b><p>The prescription is a scrap that gets lost within days.</p></div>
+      <div class="card lp-pain"><span class="ic t-blue">⟲</span><b>No history</b><p>On the next visit nobody knows what was given last time.</p></div>
+      <div class="card lp-pain"><span class="ic t-blue">▦</span><b>Shelf counted by eye</b><p>Stock runs out without warning and old batches get missed.</p></div>
+      <div class="card lp-pain"><span class="ic t-blue">☊</span><b>Patients can't read it</b><p>Many go home unsure which tablet to take, and when.</p></div>
     </div>
-    <p class="muted" style="margin-top:22px">Demo clinic and patients are fictional. The AI never decides the medicine: it only drafts, and nothing reaches the pharmacist or patient until the doctor approves.</p>
-  </div>
+  </section>
+
+  <section class="lp-sec" id="how">
+    <div class="lp-head"><span class="lp-kicker">How it works</span><h2>Four people, one flow, no typing.</h2></div>
+    <div class="lp-steps">
+      <div class="lp-step"><span class="n s1">1</span><b>Compounder registers</b><p>Phone number is the patient's ID. Consent is asked once, then they join the queue or the calendar.</p></div>
+      <div class="lp-step"><span class="n s2">2</span><b>Doctor just talks</b><p>The visit is heard in Hindi-English. At the end, the parchi is drafted from your shelf and the doctor approves it.</p></div>
+      <div class="lp-step"><span class="n s3">3</span><b>Pharmacist packs</b><p>A packing list with packet numbers. Say "ready": stock comes off the batch that expires first, and the bill appears.</p></div>
+      <div class="lp-step"><span class="n s4">4</span><b>Patient hears it</b><p>A Hindi voice note, a photo of every medicine and a parchi PDF on their phone. They can reply by voice.</p></div>
+    </div>
+  </section>
+
+  <section class="lp-band" id="safety">
+    <div class="lp-band-in">
+      <div><span class="lp-kicker light">Built to be trusted</span><h2>The AI drafts. The doctor decides.</h2>
+        <p>A wrong medicine is the worst thing this product could do, so every safety rule is plain code, not a model.</p></div>
+      <ul class="lp-safe">
+        <li><b>Only your shelf.</b> A medicine can only come from what the clinic actually stocks.</li>
+        <li><b>Flag, never guess.</b> Unsure names or doses turn yellow; the doctor picks.</li>
+        <li><b>Nothing leaves before approval.</b> The server refuses until every row is checked.</li>
+        <li><b>Stock you can audit.</b> Every tablet in and out is logged and can't be edited.</li>
+        <li><b>Consent first, audio deleted.</b> Only the transcript and the parchi are kept.</li>
+        <li><b>Role-based access.</b> Each person sees only their own work.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="lp-sec" id="demo">
+    <div class="card lp-demo">
+      <div><span class="lp-kicker">Try the demo</span><h2>A month of a real-looking clinic, ready to click.</h2>
+        <p>Sign in as any role. Any password works. Use Chrome for the mic. Works with no API keys.</p></div>
+      <div class="lp-roles">
+        <a class="lp-role" href="/login?role=compounder"><span class="ic t-blue">＋</span><b>Compounder</b><span>Register, consent, calendar</span></a>
+        <a class="lp-role" href="/login?role=doctor"><span class="ic t-blue"><img src="/static/img/logo.svg" alt="" style="height:30px"></span><b>Doctor</b><span>Listen, draft, approve</span></a>
+        <a class="lp-role" href="/login?role=pharmacist"><span class="ic t-violet">✚</span><b>Pharmacist</b><span>Pack, stock, bill</span></a>
+      </div>
+    </div>
+  </section>
+
+  <footer class="lp-foot">
+    <div class="logo" style="padding:0"><span class="mark"><img src="/static/img/logo.svg" alt=""></span><div><b>Parchi Clinic</b><span>Built for the Scaler x Wispr "India Runs on Voice" hackathon</span></div></div>
+    <p>Demo clinic, patients and medicines are fictional. The AI never decides the medicine: it only drafts, and the doctor approves every prescription.</p>
+  </footer>
+
   <script src="/static/js/common.js"></script>
   <script>
     loadHealth().then((h) => {
-      const missing = Object.entries(h.keys).filter(([, ok]) => !ok).map(([k]) => k.replace(/_/g, " "));
-      $("#status").innerHTML = missing.length
-        ? `<span class="pill-status warn">Key not set: ${esc(missing.join(", "))}</span>`
-        : '<span class="pill-status ok">Voice and AI live</span>';
+      const missing = Object.entries(h.keys).filter(([k, ok]) => !ok && k !== "whatsapp").map(([k]) => k.replace(/_/g, " "));
+      if (missing.length) $("#status").innerHTML = `<span class="pill-status warn">Key not set: ${esc(missing.join(", "))}</span>`;
     }).catch(() => ($("#status").innerHTML = '<span class="pill-status bad">Server not reachable</span>'));
   </script>
 </body>

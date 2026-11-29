@@ -10,17 +10,14 @@ const ROLES = {
   compounder: {
     title: "Compounder", tint: "t-blue", icon: "userPlus", blurb: "Front desk: registers patients and asks for consent.",
     nav: [["dashboard", "Dashboard", "home"], ["schedule", "Schedule", "calendar"], ["register", "Register patient", "userPlus"], ["patients", "Patients", "users"]],
-    voice: null, // the compounder types; voice is for the doctor and pharmacist
   },
   doctor: {
     title: "Doctor", tint: "t-brand", icon: "steth", blurb: "Talks to the patient, checks the draft, approves.",
     nav: [["dashboard", "Dashboard", "home"], ["schedule", "Schedule", "calendar"], ["consult", "Consultation", "steth"], ["patients", "Patients", "users"], ["shelf", "Clinic shelf", "shelf"]],
-    voice: ["Start the next consultation", "consult"],
   },
   pharmacist: {
     title: "Pharmacist", tint: "t-violet", icon: "pill", blurb: "Packs approved prescriptions and keeps stock right.",
     nav: [["dashboard", "Dashboard", "home"], ["packing", "Packing", "package"], ["shelf", "Shelf and stock", "shelf"], ["ledger", "Stock log", "list"]],
-    voice: ['Say "ready" when packed', "packing"],
   },
 };
 
@@ -54,17 +51,13 @@ function shell() {
     location.replace("/login");
   };
   $("#page-title").textContent = r.nav.find(([id]) => id === S.page)?.[1] || "Dashboard";
-  $("#voicebar").hidden = !r.voice;
-  if (r.voice) {
-    $("#voicebar").innerHTML = `${icon("mic")}<span>${r.voice[0]}</span><span class="go">${icon("mic")}</span>`;
-    $("#voicebar").onclick = () => go(r.voice[1], { autoListen: true });
-  }
-  const missing = Object.entries(S.health.keys).filter(([, ok]) => !ok).map(([k]) => k.replace(/_/g, " "));
+  // WhatsApp is optional (the in-app patient phone is the channel), so it is not flagged here.
+  const missing = Object.entries(S.health.keys).filter(([k, ok]) => !ok && k !== "whatsapp").map(([k]) => k.replace(/_/g, " "));
   $("#status").innerHTML = !navigator.onLine
     ? `<span class="pill-status bad">Internet nahi hai, baad mein sync hoga</span>`
     : missing.length
       ? `<span class="pill-status warn" title="Using fallbacks: browser speech, rule parser, browser voice">Key not set: ${esc(missing.join(", "))}</span>`
-      : `<span class="pill-status ok">Voice and AI live</span>`;
+      : "";
 }
 
 function counts(map) {
@@ -337,13 +330,7 @@ function recording(v, box) {
       <button class="btn lg" id="r-end" ${L.lines ? "" : "disabled"}>${icon("check")} Done conversation</button></div>
     <div class="row" style="justify-content:center;margin-top:14px">
       <label class="btn sm ghost" style="margin:0;cursor:pointer">${icon("send")} Upload recording
-        <input type="file" id="r-file" accept="audio/*,.mp3,.m4a,.wav,.webm,.ogg,.aac" hidden></label>
-      <button class="btn sm ghost" id="r-paste">${icon("clipboard")} Paste text</button>
-      <button class="btn sm ghost" id="r-demo">${icon("play")} Play demo conversation</button></div>
-    <div id="r-paste-box" hidden style="margin-top:14px;text-align:left">
-      <textarea id="r-text" rows="5" placeholder="Paste or type the conversation. One sentence per line works best."
-        style="width:100%;border:1px solid var(--line);border-radius:11px;padding:10px 12px;font:inherit"></textarea>
-      <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn sm" id="r-paste-add">Add</button></div></div>
+        <input type="file" id="r-file" accept="audio/*,.mp3,.m4a,.wav,.webm,.ogg,.aac" hidden></label></div>
   </div>`;
   const card = $("#r-card");
   const bars = $$("#r-bars i");
@@ -411,23 +398,8 @@ function recording(v, box) {
       for (const s of r.segments) await heard(s.text, s.unclear);
       toast(r.segments.length ? `Recording added: ${r.segments.length} sentences. Tap Done conversation.` : "Could not hear anything clear in that file.");
     } catch (err) {
-      toast(err.status === 503 ? "Speech-to-text is not available (no key). Use Paste text instead." : err.message);
+      toast(err.status === 503 ? "Speech-to-text key not set. Use the mic in Chrome instead." : err.message);
     }
-  };
-  $("#r-paste").onclick = () => { const box = $("#r-paste-box"); box.hidden = !box.hidden; if (!box.hidden) $("#r-text").focus(); };
-  $("#r-paste-add").onclick = async () => {
-    const lines = $("#r-text").value.split(/\n+/).map((s) => s.trim()).filter(Boolean);
-    for (const line of lines) await heard(line);
-    $("#r-text").value = "";
-    $("#r-paste-box").hidden = true;
-    if (lines.length) toast(`${lines.length} line${lines.length > 1 ? "s" : ""} added. Tap Done conversation.`);
-  };
-  $("#r-demo").onclick = async () => {
-    const b = $("#r-demo");
-    b.disabled = true;
-    for (const [, text] of await api("GET", "/api/demo-script")) await heard(text);
-    b.disabled = false;
-    toast("Demo conversation heard. Tap Done conversation.");
   };
 
   $("#r-end").onclick = async () => {
