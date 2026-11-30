@@ -97,3 +97,7 @@ def render(conn: sqlite3.Connection, v: dict, for_patient: bool = False) -> str:
     <div class="sign">{e(c.get("doctor_name") or "Doctor")}</div>
   </footer>
 </div></body></html>"""
+
+
+def clinic(conn: sqlite3.Connection) -> dict:
+    return _clinic(conn)

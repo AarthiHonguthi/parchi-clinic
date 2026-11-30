@@ -43,6 +43,16 @@ def wa_number(phone: str) -> str:
     return "91" + digits if len(digits) == 10 else digits
 
 
+def document_message(to: str, link: str, filename: str, caption: str = "") -> dict:
+    """A PDF Meta fetches from a public link and delivers as an attachment."""
+    return {
+        "messaging_product": "whatsapp",
+        "to": to,
+        "type": "document",
+        "document": {"link": link, "filename": filename, "caption": caption[:1024]},
+    }
+
+
 def text_message(to: str, body: str) -> dict:
     return {
         "messaging_product": "whatsapp",

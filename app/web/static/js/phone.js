@@ -47,7 +47,10 @@ async function drawThread() {
   $("#clinic").textContent = t.clinic;
   $("#clinic-av").textContent = initials(t.clinic);
   chat.innerHTML = messages.map(bubble).join("") || '<div class="empty">No messages yet. They arrive after the pharmacist packs the medicines.</div>';
-  $$("[data-play]", chat).forEach((b) => (b.onclick = () => speak(messages[b.dataset.play].text, Number(b.dataset.rate || 1))));
+  $$("[data-play]", chat).forEach((b) => (b.onclick = () => {
+    const m = messages[b.dataset.play];
+    speak(m.text, Number(b.dataset.rate || 1), (m.payload && m.payload.language) || "hi-IN");
+  }));
   $$("[data-checkin]", chat).forEach((b) => (b.onclick = async () => {
     try { await api("POST", `/api/checkins/${b.dataset.checkin}/answer`, { ok: b.dataset.ok === "true" }); drawThread(); } catch (e) { toast(e.message); }
   }));

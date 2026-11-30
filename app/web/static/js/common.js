@@ -274,17 +274,38 @@ function listenOnce(seconds = 4.5) {
 }
 
 // ---------- voice out ----------
-async function speak(text, rate = 1) {
+/* The browser's own voice: free, works offline, no paid text-to-speech service.
+   Picks the most natural voice for the language: Microsoft "Natural"/"Online" (Edge) or Google
+   voices first. If the browser has no voice for that language, it says so instead of reading
+   Telugu with a Hindi voice. */
+const VOICE_NAMES = { "hi-IN": "Hindi", "te-IN": "Telugu", "en-IN": "English" };
+function bestVoice(lang) {
+  const all = speechSynthesis.getVoices();
+  const base = lang.slice(0, 2);
+  const same = all.filter((v) => v.lang.replace("_", "-").toLowerCase().startsWith(base));
+  const score = (v) => (/natural|neural/i.test(v.name) ? 4 : 0) + (/online|google/i.test(v.name) ? 2 : 0)
+    + (v.lang.replace("_", "-") === lang ? 1 : 0);
+  return same.sort((a, b) => score(b) - score(a))[0] || null;
+}
+async function speak(text, rate = 1, lang = "hi-IN") {
   if (!text) return;
-  // The browser's own voice: free, works offline, no paid text-to-speech service.
   if (!window.speechSynthesis) return toast("This browser cannot speak");
+  if (!speechSynthesis.getVoices().length) await new Promise((r) => { speechSynthesis.onvoiceschanged = r; setTimeout(r, 800); });
+  const voice = bestVoice(lang);
+  if (!voice && lang !== "en-IN") {
+    return toast(`No ${VOICE_NAMES[lang] || lang} voice in this browser. Microsoft Edge has natural Indian voices.`, 5000);
+  }
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "hi-IN";
-  u.rate = 0.9 * rate;
-  const hindi = speechSynthesis.getVoices().find((v) => v.lang.startsWith("hi"));
-  if (hindi) u.voice = hindi;
-  speechSynthesis.speak(u);
+  // Short pauses between medicines sound less robotic than one long sentence.
+  const parts = text.split(/(?<=[.।])\s+/).filter(Boolean);
+  parts.forEach((part) => {
+    const u = new SpeechSynthesisUtterance(part);
+    u.lang = lang;
+    if (voice) u.voice = voice;
+    u.rate = 0.88 * rate;
+    u.pitch = 1.02;
+    speechSynthesis.speak(u);
+  });
 }
 
 // ---------- offline ----------

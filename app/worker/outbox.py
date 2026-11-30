@@ -1,7 +1,7 @@
 """In-process worker: sends pending outbox rows over WhatsApp with retry, backoff and dedupe.
 
 A row is claimed with a conditional UPDATE (pending -> sending), so it is never sent by two
-loops at once. Each finished step (template, greeting, voice, medicines) is written back into
+loops at once. Each finished step (document, voice, ...) is written back into
 the row's payload, so a retry resumes where it stopped instead of sending a message twice.
 Runs only when WhatsApp is configured; otherwise rows stay 'in_app' and /phone shows them.
 """
@@ -10,16 +10,21 @@ import asyncio
 import json
 import logging
 import sqlite3
+from datetime import UTC, datetime, timedelta
 
 from app import config, db
-from app.providers import whatsapp
+from app.providers import tts, whatsapp
 from app.providers.base import ProviderUnavailable
 
 log = logging.getLogger("parchi.outbox")
 
 MAX_TRIES = 5
 POLL_SECONDS = 5
-STEPS = ("template", "greeting", "voice", "medicines")
+# A prescription is two WhatsApp messages: the parchi PDF (caption: thank-you line, closing note)
+# and the voice note. Without a public PDF link it falls back to text messages.
+STEPS = ("document", "voice")
+TEXT_STEPS = ("greeting", "voice", "medicines", "closing")
+IST = timedelta(hours=5, minutes=30)
 REENGAGEMENT_HINT = "WhatsApp needs the patient to message the clinic number first (24-hour window)"
 
 
@@ -53,7 +58,7 @@ def _save(conn: sqlite3.Connection, row_id: int, payload: dict) -> None:
 def steps_for(row: sqlite3.Row) -> tuple[str, ...]:
     """What to send for this row, in order."""
     if row["kind"] == "rx_voice_note":
-        return STEPS
+        return STEPS if json.loads(row["payload"]).get("pdf_url") else TEXT_STEPS
     if row["kind"] == "checkin":
         # A check-in comes days later, outside WhatsApp's 24-hour window, where only an approved
         # template may go. With WA_CHECKIN_TEMPLATE its quick-reply buttons carry the answer;
@@ -61,6 +66,21 @@ def steps_for(row: sqlite3.Row) -> tuple[str, ...]:
         return ("checkin_template",) if whatsapp.checkin_template() else ("template", "buttons")
     # Booking confirmation and referral link: one fixed-template text.
     return ("template", "text")
+
+
+def sent_at_ist(now: datetime | None = None) -> str:
+    """'30 Nov 2026, 9:05 am': when the message goes out, shown in IST (stored times are UTC)."""
+    t = (now or datetime.now(UTC)) + IST
+    return f"{t.day} {t:%b %Y}, {t.hour % 12 or 12}:{t:%M} {'am' if t.hour < 12 else 'pm'}"
+
+
+def pdf_caption(payload: dict, now: datetime | None = None) -> str:
+    """Thank-you line with the send time, the 'bring it next time' line, and the doctor's note."""
+    head = (payload.get("thanks") or payload.get("greeting") or "").replace(
+        "{when}", sent_at_ist(now)
+    )
+    parts = [head, payload.get("pdf_caption"), payload.get("closing")]
+    return "\n\n".join(p for p in parts if p)
 
 
 def deliver(conn: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
@@ -87,11 +107,34 @@ def deliver(conn: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
                 send(whatsapp.template_message(to, *tpl))
         elif step == "greeting":
             send(whatsapp.text_message(to, payload["greeting"]))
+        elif step == "document":
+            # The parchi PDF as an attachment. Meta fetches it, so it needs PUBLIC_URL.
+            if payload.get("pdf_url"):
+                send(
+                    whatsapp.document_message(
+                        to,
+                        payload["pdf_url"],
+                        payload.get("pdf_name") or "Parchi.pdf",
+                        pdf_caption(payload),
+                    )
+                )
+        elif step == "closing":
+            if payload.get("closing"):
+                send(whatsapp.text_message(to, payload["closing"]))
         elif step == "voice":
-            # The voice note's words as text. No paid voice service is used (team decision).
+            # Real audio in a free neural voice; the same words as text if that fails.
             if payload.get("voice_text"):
-                send(whatsapp.text_message(to, payload["voice_text"]))
-                payload["voice_sent_as"] = "text"
+                try:
+                    audio = tts.speak(payload["voice_text"], payload.get("language"))
+                except ProviderUnavailable:
+                    audio = b""
+                if audio:
+                    media = whatsapp.upload_audio(audio, "audio/mpeg", "voice-note.mp3")
+                    send(whatsapp.audio_message(to, media))
+                    payload["voice_sent_as"] = "audio"
+                else:
+                    send(whatsapp.text_message(to, payload["voice_text"]))
+                    payload["voice_sent_as"] = "text"
         elif step == "medicines":
             send(whatsapp.text_message(to, payload["medicines_text"]))
         elif step == "text":

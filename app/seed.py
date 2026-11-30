@@ -63,6 +63,14 @@ def _visit(conn, patient_id: int, ids: dict, v: dict, state: str, when: str | No
     return vid
 
 
+def _phone(p: dict) -> str:
+    """A demo patient's phone. "phone_env" names a setting (for example DEMO_PHONE_TRISHNA) that
+    holds a real number for a live demo, so a personal number never sits in the repo."""
+    real = config.env(p["phone_env"]) if p.get("phone_env") else ""
+    digits = "".join(c for c in real if c.isdigit())
+    return digits if len(digits) == 10 else p["phone"]
+
+
 def seed_if_empty(conn: sqlite3.Connection) -> bool:
     if conn.execute("SELECT 1 FROM clinic LIMIT 1").fetchone():
         return False
@@ -124,7 +132,7 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
                 """INSERT INTO patient (clinic_id, phone, name, age, sex, language, consent_at,
                    created_at)
                    VALUES (?,?,?,?,?,?,datetime('now','-90 days'),datetime('now','-90 days'))""",
-                (C, p["phone"], p["name"], p["age"], p["sex"], p.get("language", "hi")),
+                (C, _phone(p), p["name"], p["age"], p["sex"], p.get("language", "hi")),
             ).lastrowid
         today = people.get("today", {})
         for phone in today.get("queued", []):

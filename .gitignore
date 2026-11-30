@@ -15,6 +15,3 @@ docs/*
 activity*.md
 act*.md
 
-# Real recordings shared for the demo. Kept out of GitHub until everyone on the recording has
-# agreed to it being public. Remove the line below only after that.
-app/web/static/samples/*.mp3

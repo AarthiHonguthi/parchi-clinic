@@ -75,3 +75,9 @@ this records what is left.
 - [ ] Public HTTPS URL for the demo (cloudflared tunnel or deploy).
 - [ ] Optional check-in template with quick replies, approved in WhatsApp Manager.
 - [ ] Test end to end with a real phone once the token and webhook are set.
+
+- [ ] WhatsApp: send the opening template only when no template went to that number in 24 h (now it precedes every batch).
+- [ ] Daily dose reminders by voice for patients who opt in (shown as "Coming next" in Approve and send).
+- [ ] WhatsApp: switch to a system-user token (expiry Never) before the live demo.
+- [ ] The default English closing note repeats "Thank you for visiting" now that the PDF caption says it; reword the closing presets.
+- [ ] The in-app /phone demo still speaks with the browser voice; it could play the same neural MP3 as WhatsApp.

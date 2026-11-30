@@ -51,15 +51,20 @@ def find_by_phone(conn: sqlite3.Connection, phone: str) -> dict | None:
 
 
 def register(
-    conn: sqlite3.Connection, phone: str, name: str | None, age: int | None, sex: str | None
+    conn: sqlite3.Connection,
+    phone: str,
+    name: str | None,
+    age: int | None,
+    sex: str | None,
+    language: str = "hi",
 ) -> dict:
     existing = find_by_phone(conn, phone)
     if existing:
         return {"patient": existing, "new": False}
     with transaction(conn):
         pid = conn.execute(
-            "INSERT INTO patient (clinic_id, phone, name, age, sex) VALUES (?,?,?,?,?)",
-            (C, phone, name, age, sex),
+            "INSERT INTO patient (clinic_id, phone, name, age, sex, language) VALUES (?,?,?,?,?,?)",
+            (C, phone, name, age, sex, language),
         ).lastrowid
         audit(conn, "compounder", "register", f"patient:{pid}")
     return {"patient": patient(conn, pid), "new": True}
@@ -86,6 +91,11 @@ WHERE r.visit_id = ? ORDER BY r.position, r.id
 
 
 def items(conn: sqlite3.Connection, visit_id: int) -> list[dict]:
+    row = conn.execute(
+        "SELECT p.language FROM visit v JOIN patient p ON p.id = v.patient_id WHERE v.id = ?",
+        (visit_id,),
+    ).fetchone()
+    lang = row["language"] if row else "hi"
     out = []
     for r in conn.execute(ITEM_SQL, (visit_id,)):
         d = dict(r)
@@ -100,6 +110,7 @@ def items(conn: sqlite3.Connection, visit_id: int) -> list[dict]:
                 d["days"],
                 d["amount"],
                 d["unit"],
+                lang,
             )
             if d["brand"]
             else None
@@ -561,8 +572,17 @@ def correct(conn: sqlite3.Connection, visit_id: int, text: str, apply: bool) -> 
     return out | {"applied": True, "visit": visit(conn, visit_id)}
 
 
-def approve(conn: sqlite3.Connection, visit_id: int) -> dict:
-    """The safety gate. Enforced here on the server, not by hiding a button."""
+def approve(
+    conn: sqlite3.Connection,
+    visit_id: int,
+    send_patient: bool = True,
+    checkin: bool = True,
+    closing_note: str | None = None,
+) -> dict:
+    """The safety gate. Enforced here on the server, not by hiding a button.
+
+    The doctor also chooses what the patient gets: the parchi on WhatsApp, a check-in after the
+    course, and an optional closing note the doctor writes (never the AI)."""
     v = visit(conn, visit_id)
     if v["state"] in ("approved", "given"):
         return v  # idempotent: a double tap changes nothing
@@ -576,12 +596,23 @@ def approve(conn: sqlite3.Connection, visit_id: int) -> dict:
     with transaction(conn):
         for n, it in enumerate(v["items"], start=1):
             conn.execute("UPDATE rx_item SET packet_no = ? WHERE id = ?", (n, it["id"]))
+        note = " ".join((closing_note or "").split())[:300] or None
         conn.execute(
-            "UPDATE visit SET state = 'approved', approved_at = datetime('now') WHERE id = ?",
-            (visit_id,),
+            """UPDATE visit SET state = 'approved', approved_at = datetime('now'),
+               send_patient = ?, checkin = ?, closing_note = ? WHERE id = ?""",
+            (int(send_patient), int(checkin), note, visit_id),
         )
         audit(
-            conn, "doctor", "approve", f"visit:{visit_id}", after=[i["brand"] for i in v["items"]]
+            conn,
+            "doctor",
+            "approve",
+            f"visit:{visit_id}",
+            after={
+                "items": [i["brand"] for i in v["items"]],
+                "send_patient": send_patient,
+                "checkin": checkin,
+                "closing_note": bool(note),
+            },
         )
     return visit(conn, visit_id)
 
@@ -696,9 +727,11 @@ def use_final_transcript(conn: sqlite3.Connection, visit_id: int, segments: list
         mid = (seg["start"] + seg["end"]) / 2
         near = min(
             live,
-            key=lambda ln: 0
-            if ln["t"][0] <= mid <= ln["t"][1]
-            else min(abs(mid - ln["t"][0]), abs(mid - ln["t"][1])),
+            key=lambda ln: (
+                0
+                if ln["t"][0] <= mid <= ln["t"][1]
+                else min(abs(mid - ln["t"][0]), abs(mid - ln["t"][1]))
+            ),
             default=None,
         )
         vp = near.get("vp") if near else None

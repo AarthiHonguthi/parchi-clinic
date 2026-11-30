@@ -3,3 +3,5 @@ uvicorn[standard]==0.34.0
 python-multipart==0.0.20
 httpx==0.28.1
 rapidfuzz==3.11.0
+fpdf2==2.8.1
+edge-tts==7.4.1

@@ -131,3 +131,109 @@ def spoken_phone(text: str) -> str | None:
     if digits.startswith("91") and len(digits) == 12:
         digits = digits[2:]
     return digits if len(digits) == 10 and digits[0] in "6789" else None
+
+
+# ---------- what the patient reads and hears, per language (fixed templates, rule 10) ----------
+# Hindi stays in Roman script (as before). Telugu is in Telugu script so the phone's Telugu voice
+# reads it naturally. Kannada has no pack yet and falls back to English.
+PATIENT_PACKS = {
+    "hi": {
+        "voice_lang": "hi-IN",
+        "line": "Ye {colour} {form}",
+        "forms": FORM_RO,
+        "colours": {},
+        "slots": SLOTS_RO,
+        "timings": TIMING_RO,
+        "days": lambda n: f"{NUMBER_RO.get(n, str(n))} din",
+        "ml": "{n} ml",
+        "tabs": "{n} goli",
+        "greeting": "Namaste {name}. {clinic} se aapki dawai ki jaankari.",
+        "pdf_text": "Aapki parchi (PDF). Ye link 7 din tak chalega.",
+        "pdf_caption": "Aapki parchi. Agli baar saath laayein.",
+        "packets": "Aapki dawai, packet number ke saath",
+        "later": "Kuch dawai baad mein milegi, clinic aapko batayega.",
+        "days_word": "din",
+    },
+    "te": {
+        "voice_lang": "te-IN",
+        "line": "ఈ {colour} {form}",
+        "forms": {"tablet": "మాత్ర", "capsule": "క్యాప్సూల్", "sachet": "ప్యాకెట్", "syrup": "సిరప్"},
+        "colours": {
+            "safed": "తెల్ల",
+            "laal": "ఎర్ర",
+            "peeli": "పసుపు",
+            "gulabi": "గులాబీ",
+            "narangi": "నారింజ",
+        },
+        "slots": {
+            "1-0-1": "ఉదయం, రాత్రి",
+            "1-0-0": "ఉదయం మాత్రమే",
+            "0-0-1": "రాత్రి మాత్రమే",
+            "1-1-1": "ఉదయం, మధ్యాహ్నం, రాత్రి",
+            "0-1-0": "మధ్యాహ్నం",
+            "1-1-0": "ఉదయం, మధ్యాహ్నం",
+            "0-1-1": "మధ్యాహ్నం, రాత్రి",
+            "SOS": "అవసరమైనప్పుడు మాత్రమే",
+        },
+        "timings": {
+            "after food": "భోజనం తర్వాత",
+            "before food": "భోజనానికి ముందు",
+            "empty stomach": "ఖాళీ కడుపుతో",
+            "at bedtime": "పడుకునే ముందు",
+        },
+        "days": lambda n: f"{n} రోజులు",
+        "ml": "{n} ml",
+        "tabs": "{n} మాత్రలు",
+        "greeting": "నమస్తే {name}. {clinic} నుండి మీ మందుల వివరాలు.",
+        "pdf_text": "మీ పర్చీ (PDF). ఈ లింక్ 7 రోజులు పనిచేస్తుంది.",
+        "pdf_caption": "మీ పర్చీ. తదుపరి సారి తీసుకురండి.",
+        "packets": "మీ మందులు, ప్యాకెట్ నంబర్‌తో",
+        "later": "కొన్ని మందులు తర్వాత అందుతాయి, క్లినిక్ మీకు తెలియజేస్తుంది.",
+        "days_word": "రోజులు",
+    },
+    "en": {
+        "voice_lang": "en-IN",
+        "line": "This {colour} {form}",
+        "forms": {"tablet": "tablet", "capsule": "capsule", "sachet": "sachet", "syrup": "syrup"},
+        "colours": {
+            "safed": "white",
+            "laal": "red",
+            "peeli": "yellow",
+            "gulabi": "pink",
+            "narangi": "orange",
+        },
+        "slots": {
+            "1-0-1": "morning and night",
+            "1-0-0": "morning only",
+            "0-0-1": "night only",
+            "1-1-1": "morning, afternoon and night",
+            "0-1-0": "afternoon",
+            "1-1-0": "morning and afternoon",
+            "0-1-1": "afternoon and night",
+            "SOS": "only when needed",
+        },
+        "timings": {
+            "after food": "after food",
+            "before food": "before food",
+            "empty stomach": "on an empty stomach",
+            "at bedtime": "at bedtime",
+        },
+        "days": lambda n: f"for {n} day{'s' if n != 1 else ''}",
+        "ml": "{n} ml",
+        "tabs": "{n} tablets",
+        "greeting": "Hello {name}. Your medicines from {clinic}.",
+        "pdf_text": "Your parchi (PDF). This link works for 7 days.",
+        "pdf_caption": "Your parchi. Please bring it on your next visit.",
+        "packets": "Your medicines, with packet numbers",
+        "later": "Some medicines will come later; the clinic will tell you.",
+        "days_word": "days",
+    },
+}
+
+
+def patient_pack(lang: str | None) -> dict:
+    """The patient's language pack. Kannada and anything unknown fall back to English, except
+    no language at all, which stays Hindi (the default for this clinic)."""
+    if not lang or lang == "hi":
+        return PATIENT_PACKS["hi"]
+    return PATIENT_PACKS.get(lang, PATIENT_PACKS["en"])

@@ -97,8 +97,8 @@ def demo_script():
     return seed.demo_script()
 
 
-# Real recordings shared for the demo. The audio files are git-ignored until everyone on them has
-# agreed to it being public, so a fresh clone lists none of them.
+# Real recordings shared for the demo, with the consent of the people on them. A sample is listed
+# only when its file is present.
 SAMPLES = [
     {
         "file": "real-visit-telugu.mp3",

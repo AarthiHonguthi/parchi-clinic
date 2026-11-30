@@ -34,9 +34,8 @@ _LEAD = re.compile(r"^(?:kyunki|kyonki|because|for|reason)\b[\s:,-]*", re.IGNORE
 
 
 def public_link(token: str) -> str:
-    """Full link for WhatsApp when PUBLIC_URL is set; otherwise the in-app path."""
-    base = config.env("PUBLIC_URL").rstrip("/")
-    return f"{base}/r/{token}"
+    """Full link for WhatsApp when PUBLIC_URL is a real address; otherwise the in-app path."""
+    return config.public_url(f"/r/{token}") or f"/r/{token}"
 
 
 class ReferralError(Exception):

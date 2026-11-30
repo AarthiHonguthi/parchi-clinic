@@ -13,6 +13,7 @@ __all__ = [
     "build_draft",
     "check_item",
     "quantity",
+    "patient_texts",
     "spoken_phone",
     "voice_note_line",
 ]
@@ -60,20 +61,33 @@ def voice_note_line(
     days: int | None,
     amount: float | None = None,
     unit: str | None = None,
+    lang: str | None = "hi",
 ) -> str:
-    """Fixed template, filled only with approved fields. Never free LLM text."""
-    parts = [f"Ye {colour or ''} {words.FORM_RO.get(form, 'dawai')}".replace("  ", " "), brand]
+    """Fixed template in the patient's language, filled only with approved fields. Never free
+    LLM text."""
+    pack = words.patient_pack(lang)
+    head = pack["line"].format(
+        colour=pack["colours"].get(colour or "", colour or ""),
+        form=pack["forms"].get(form, pack["forms"].get("tablet", "")),
+    )
+    parts = [" ".join(head.split()), brand]
     if amount and unit == "ml":
-        parts.append(f"{amount:g} ml")
+        parts.append(pack["ml"].format(n=f"{amount:g}"))
     elif amount and amount != 1:
-        parts.append(f"{amount:g} goli")
+        parts.append(pack["tabs"].format(n=f"{amount:g}"))
     if dose_code:
-        parts.append(words.SLOTS_RO.get(dose_code, dose_code))
+        parts.append(pack["slots"].get(dose_code, dose_code))
     if timing:
-        parts.append(words.TIMING_RO.get(timing, timing))
+        parts.append(pack["timings"].get(timing, timing))
     if days:
-        parts.append(f"{words.NUMBER_RO.get(days, str(days))} din")
+        parts.append(pack["days"](days))
     return ", ".join(parts) + "."
+
+
+def patient_texts(lang: str | None) -> dict:
+    """The fixed patient-facing sentences (greeting, PDF caption, ...) in the patient's language."""
+    pack = words.patient_pack(lang)
+    return {k: v for k, v in pack.items() if isinstance(v, str)}
 
 
 def guess_speaker(conn: sqlite3.Connection, text: str, previous: str | None) -> str:

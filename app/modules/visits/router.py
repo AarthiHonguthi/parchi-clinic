@@ -29,6 +29,7 @@ class Register(BaseModel):
     name: str | None = None
     age: int | None = Field(default=None, ge=0, le=120)
     sex: str | None = None
+    language: Literal["hi", "te", "kn", "en"] = "hi"  # what the patient reads and hears
 
 
 class Consent(BaseModel):
@@ -86,7 +87,7 @@ def register(body: Register):
     )
     if not phone:
         raise HTTPException(422, "Couldn't read the phone number. Type the 10 digits.")
-    out = _run(service.register, phone, body.name, body.age, body.sex)
+    out = _run(service.register, phone, body.name, body.age, body.sex, body.language)
     out["needs_consent"] = not out["patient"]["consent_at"]
     out["last"] = _run(service.last_prescription, out["patient"]["id"])
     return out
@@ -185,12 +186,21 @@ def add_item(visit_id: int, body: NewItem):
     return _run(service.add_item, visit_id, body.medicine_id, body.dose, body.timing, body.days)
 
 
+class Approve(BaseModel):
+    send_patient: bool = True  # WhatsApp the parchi PDF and voice note after packing
+    checkin: bool = True  # one check-in after the course ends
+    closing_note: str | None = Field(default=None, max_length=300)  # written by the doctor
+
+
 @router.post("/visits/{visit_id}/approve", dependencies=[Depends(require("doctor"))])
-def approve(visit_id: int):
-    # Approve, then schedule the one course-end check-in. Both are idempotent.
+def approve(visit_id: int, body: Approve | None = None):
+    # Approve, then schedule the course-end check-in if the doctor wants it. Both are idempotent.
+    choice = body or Approve()
+
     def run(conn, vid):
-        v = service.approve(conn, vid)
-        followups.schedule_checkin(conn, v)
+        v = service.approve(conn, vid, choice.send_patient, choice.checkin, choice.closing_note)
+        if v.get("checkin", 1):
+            followups.schedule_checkin(conn, v)
         return v
 
     return _run(run, visit_id)

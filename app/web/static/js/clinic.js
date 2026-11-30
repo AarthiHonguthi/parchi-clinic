@@ -149,6 +149,8 @@ async function registerPage() {
           <div><label>Age</label><input id="c-age" inputmode="numeric"></div>
           <div><label>Sex</label><select id="c-sex"><option></option><option>F</option><option>M</option><option>Other</option></select></div>
         </div>
+        <label style="margin-top:12px">Patient's language <span class="muted">(voice note and messages)</span></label>
+        <select id="c-lang"><option value="hi">Hindi</option><option value="te">Telugu</option><option value="kn">Kannada (English for now)</option><option value="en">English</option></select>
         <div style="margin-top:18px"><button class="btn lg" id="c-go">${icon("userPlus")} Register</button></div>
       </div>
       <div id="c-result" style="margin-top:18px"></div>
@@ -160,6 +162,7 @@ async function registerPage() {
       const r = await api("POST", "/api/patients/register", {
         phone: $("#c-phone").value.replace(/\s/g, ""), name: $("#c-name").value || null,
         age: $("#c-age").value ? Number($("#c-age").value) : null, sex: $("#c-sex").value || null,
+        language: $("#c-lang").value || "hi",
       });
       registered(r);
     } catch (e) { toast(e.message); }
@@ -463,6 +466,23 @@ function quality(results, quietFor) {
   return ["green", "Hearing clearly"];
 }
 
+/* The visit's own audio, kept only in this browser tab (never stored on the server). */
+const TAB_AUDIO = {};
+function keepAudio(visitId, blob, name) {
+  if (TAB_AUDIO[visitId]) URL.revokeObjectURL(TAB_AUDIO[visitId].url);
+  TAB_AUDIO[visitId] = { url: URL.createObjectURL(blob), name };
+}
+function dropAudio(visitId) {
+  if (TAB_AUDIO[visitId]) URL.revokeObjectURL(TAB_AUDIO[visitId].url);
+  delete TAB_AUDIO[visitId];
+}
+function audioPlayer(visitId) {
+  const a = TAB_AUDIO[visitId];
+  return a ? `<div class="my-audio"><span class="my-audio-ic">${icon("volume")}</span>
+    <div class="my-audio-t"><b>Listen to the recording</b><span>${esc(a.name)} · kept only in this browser tab, not saved</span></div>
+    <audio controls preload="metadata" src="${a.url}"></audio></div>` : "";
+}
+
 function recording(v, box) {
   const L = S.listen || (S.listen = { visit: v.id, results: [], lines: v.transcript.length, started: null, quietSince: Date.now(), pcm: [], samples: 0 });
   if (L.visit !== v.id) Object.assign(L, { visit: v.id, results: [], lines: v.transcript.length, started: null, pcm: [], samples: 0 });
@@ -480,6 +500,7 @@ function recording(v, box) {
       <div style="width:190px" title="Language of this visit"><select id="r-lang">${Object.entries(LANGS).map(([k, label]) => `<option value="${k}" ${k === speechLang() ? "selected" : ""}>${label}</option>`).join("")}</select></div>
       <label class="btn sm ghost" style="margin:0;cursor:pointer">${icon("send")} Upload recording
         <input type="file" id="r-file" accept="audio/*,.mp3,.m4a,.wav,.webm,.ogg,.aac" hidden></label></div>
+    <div id="r-mine">${audioPlayer(v.id)}</div>
     <div id="r-sample"></div>
   </div>`;
   const card = $("#r-card");
@@ -511,7 +532,7 @@ function recording(v, box) {
       await postLine(v.id, { speaker: "auto", text, unclear, voiceprint, t0, t1 });
       L.lines += 1;
     }
-    if (LAST_RX.test(text || "") && v.last) { toast("Reading the last prescription"); speak(v.last.items.map((i) => i.voice_line).join(" ")); }
+    if (LAST_RX.test(text || "") && v.last) { toast("Reading the last prescription"); speak(v.last.items.map((i) => i.voice_line).join(" "), 1, { te: "te-IN", en: "en-IN", kn: "en-IN" }[v.patient?.language] || "hi-IN"); }
     if (text && REFER_RX.test(text)) {
       try { const r = await api("POST", "/api/referrals", { visit_id: v.id, text }); toast(`Referral to ${r.to_place} saved. The compounder asks the patient for consent.`); } catch { /* not a referral */ }
     }
@@ -557,6 +578,8 @@ function recording(v, box) {
   const upload = async (file) => {
     if (file.size > 24 * 1024 * 1024) return toast("File is too big. Keep it under 24 MB.");
     if (S.rec) stop();
+    keepAudio(v.id, file, file.name);
+    $("#r-mine").innerHTML = audioPlayer(v.id);
     busy("Transcribing the recording…", `${LANGS[speechLang()]} · usually 10 to 30 seconds`);
     try {
       const fd = new FormData();
@@ -599,15 +622,20 @@ function recording(v, box) {
     stop();
     const b = $("#r-end");
     b.disabled = true;
-    if (L.pcm.length && KEYS.speech_to_text) {
-      busy("Listening to the full recording again…", "A second, more careful pass over the whole visit");
+    let wav = null;
+    if (L.pcm.length) {
       const n = L.pcm.reduce((a, c) => a + c.length, 0);
-      if (n * 2 < 24 * 1024 * 1024) {
-        const all = new Float32Array(n);
-        let o = 0;
-        for (const c of L.pcm) { all.set(c, o); o += c.length; }
+      const all = new Float32Array(n);
+      let o = 0;
+      for (const c of L.pcm) { all.set(c, o); o += c.length; }
+      wav = wavBlob(all, 16000);
+      keepAudio(v.id, wav, `Live recording, ${Math.round(n / 16000)} s`);
+    }
+    if (wav && KEYS.speech_to_text) {
+      busy("Listening to the full recording again…", "A second, more careful pass over the whole visit");
+      if (wav.size < 24 * 1024 * 1024) {
         const fd = new FormData();
-        fd.append("audio", wavBlob(all, 16000), "visit.wav");
+        fd.append("audio", wav, "visit.wav");
         fd.append("lang", speechLang());
         try { await api("POST", `/api/speech/final/${v.id}`, fd); } catch { /* keep the live clips */ }
       }
@@ -665,6 +693,7 @@ async function draft(v, box) {
   const tally = ["green", "yellow", "red"].map((s) => [s, v.items.filter((i) => i.status === s).length]).filter(([, n]) => n);
   box.innerHTML = `<div class="card">
     <div class="card-h"><h2>Draft prescription</h2><button class="btn sm ghost" id="d-more" style="margin-left:auto">${icon("mic")} Record more</button>${v.voices ? `<span class="badge blue">${v.voices} voice${v.voices > 1 ? "s" : ""} heard</span>` : ""}${tally.map(([s, n]) => `<span class="badge ${s}">${n} ${s}</span>`).join("")}</div>
+    ${audioPlayer(v.id)}
     <div class="grid g-2" style="gap:10px;margin-bottom:14px">
       <div><div class="muted">Complaints</div><b>${esc(v.complaints || "–")}</b></div>
       <div><div class="muted">Findings</div><b>${esc(v.findings || "–")}</b>${v.diagnosis ? `<div class="muted">Diagnosis: ${esc(v.diagnosis)}</div>` : ""}</div></div>
@@ -707,8 +736,74 @@ async function draft(v, box) {
     try { await api("POST", `/api/visits/${v.id}/start`); S.listen = null; consultPage(); } catch (e) { toast(e.message); }
   };
   wireCorrection(v, box);
-  $("#d-ok").onclick = async () => {
-    try { await api("POST", `/api/visits/${v.id}/approve`); toast("Approved and sent to the pharmacist"); S.visitId = null; go("consult"); } catch (e) { toast(e.message); }
+  $("#d-ok").onclick = () => sendModal(v);
+}
+
+/* Closing notes the doctor can pick, or write their own. Written by people, never by the AI. */
+const CLOSING_NOTES = [
+  (clinic) => `Thank you for visiting ${clinic}. Take care, we are here for you whenever you need us.`,
+  () => "Get well soon. Take your medicines on time, drink plenty of water and rest well.",
+  () => "Aapka dhyan rakhiye. Dawai samay par lijiye. Koi bhi takleef ho to clinic ko call kijiye.",
+  () => "ఆరోగ్యం జాగ్రత్త. మందులు సమయానికి వేసుకోండి. ఏ ఇబ్బంది ఉన్నా క్లినిక్‌కు కాల్ చేయండి.",
+];
+
+function sendModal(v) {
+  const p = v.patient || {};
+  const clinic = $("#clinic-name")?.textContent || "our clinic";
+  const notes = CLOSING_NOTES.map((f) => f(clinic));
+  const first = { te: 3, hi: 2 }[p.language] ?? 0;
+  const meds = v.items.filter((i) => i.brand || i.heard);
+  const o = modal(`<div class="send">
+    <div class="card-h" style="margin-bottom:4px"><h2>Approve and send</h2><span class="spacer"></span><button class="icon-btn" data-x>${icon("x")}</button></div>
+    <p class="muted" style="margin:0 0 14px">${esc(meds.length)} medicine${meds.length === 1 ? "" : "s"} for <b>${esc(p.name || p.phone || "the patient")}</b>.</p>
+    <div class="send-to">
+      <label class="send-opt on locked"><span class="send-ic">${icon("package")}</span>
+        <div><b>Pharmacist</b><span>Packing list, oldest batch first</span></div><span class="tick">${icon("check")}</span></label>
+      <label class="send-opt"><input type="checkbox" id="s-wa" checked><span class="send-ic wa">${icon("message")}</span>
+        <div><b>Patient's WhatsApp</b><span>Parchi PDF, Hindi voice note and your note, once packed · ${esc(p.phone || "")}</span></div><span class="switch"></span></label>
+      <label class="send-opt"><input type="checkbox" id="s-ci" checked><span class="send-ic">${icon("calendar")}</span>
+        <div><b>Check-in after the course</b><span>"Ab kaisa lag raha hai?" once, the day after the last dose</span></div><span class="switch"></span></label>
+      <label class="send-opt off"><input type="checkbox" disabled><span class="send-ic">${icon("clock")}</span>
+        <div><b>Daily dose reminders by voice <em class="soon-tag">Coming next</em></b><span>For patients who opt in</span></div><span class="switch"></span></label>
+    </div>
+    <div class="send-note">
+      <div class="row" style="justify-content:space-between"><b>Closing message</b><span class="muted" id="s-count"></span></div>
+      <div class="note-chips">${notes.map((n, k) => `<button type="button" class="note-chip ${k === first ? "on" : ""}" data-note="${k}">${esc(n.split(".")[0])}…</button>`).join("")}
+        <button type="button" class="note-chip" data-note="none">No message</button></div>
+      <textarea id="s-note" rows="3" maxlength="300">${esc(notes[first])}</textarea>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:16px;gap:10px">
+      <button class="btn ghost" data-x>Back to draft</button>
+      <button class="btn lg" id="s-go">${icon("send")} Approve and send</button></div>
+  </div>`);
+  const note = $("#s-note", o);
+  const count = () => ($("#s-count", o).textContent = `${note.value.length}/300`);
+  count();
+  note.oninput = () => { $$(".note-chip", o).forEach((c) => c.classList.remove("on")); count(); };
+  $$(".note-chip", o).forEach((c) => (c.onclick = () => {
+    $$(".note-chip", o).forEach((x) => x.classList.toggle("on", x === c));
+    note.value = c.dataset.note === "none" ? "" : notes[Number(c.dataset.note)];
+    count();
+  }));
+  const wa = $("#s-wa", o);
+  const syncWa = () => { note.disabled = !wa.checked; $(".send-note", o).classList.toggle("muted-box", !wa.checked); };
+  wa.onchange = syncWa;
+  $$("[data-x]", o).forEach((b) => (b.onclick = () => o.remove()));
+  $("#s-go", o).onclick = async () => {
+    const b = $("#s-go", o);
+    b.disabled = true;
+    try {
+      await api("POST", `/api/visits/${v.id}/approve`, {
+        send_patient: wa.checked,
+        checkin: $("#s-ci", o).checked,
+        closing_note: wa.checked && note.value.trim() ? note.value.trim() : null,
+      });
+      o.remove();
+      dropAudio(v.id);
+      toast(wa.checked ? "Approved. The pharmacist packs it; then WhatsApp goes to the patient." : "Approved and sent to the pharmacist.");
+      S.visitId = null;
+      go("consult");
+    } catch (e) { b.disabled = false; toast(e.message); }
   };
 }
 

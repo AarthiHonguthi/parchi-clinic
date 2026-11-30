@@ -74,6 +74,15 @@ def key_status() -> dict[str, bool]:
     }
 
 
+def public_url(path: str) -> str | None:
+    """Full address for a path when PUBLIC_URL is a real web address (deploy or tunnel), else
+    None. A pasted command such as "cloudflared tunnel --url ..." is ignored, not sent."""
+    base = env("PUBLIC_URL").rstrip("/")
+    if not re.match(r"^https?://[^\s/]+\.[^\s/]+", base) or " " in base:
+        return None
+    return f"{base}{path}"
+
+
 def daily_limit(name: str) -> int | None:
     """Optional cap on paid provider calls per day, for a public demo link."""
     raw = env(name)

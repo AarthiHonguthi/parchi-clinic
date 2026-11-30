@@ -10,6 +10,7 @@ import sqlite3
 
 from app import config
 from app.modules.documents import interfaces as documents
+from app.modules.extraction import interfaces as extraction
 
 C = config.CLINIC_ID
 
@@ -28,16 +29,20 @@ def _add(conn, patient_id: int, visit_id: int | None, kind: str, text: str, payl
 
 
 def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
-    """Runs inside the pharmacist's give transaction, so stock and messages commit together."""
+    """Runs inside the pharmacist's give transaction, so stock and messages commit together.
+    Sends nothing when the doctor chose not to message the patient."""
+    if not visit.get("send_patient", 1):
+        return
     p = visit["patient"]
     clinic = _clinic(conn)
     items = [i for i in visit["items"] if i["brand"]]
-    greeting = f"Namaste {p['name'] or ''}. {clinic['name']} se aapki dawai ki jaankari.".replace(
-        "  ", " "
+    texts = extraction.patient_texts(p.get("language"))
+    greeting = " ".join(
+        texts["greeting"].format(name=p["name"] or "", clinic=clinic["name"]).split()
     )
     voice_text = " ".join(i["voice_line"] for i in items)
     if any(i.get("qty_given") is not None and i["qty_given"] < (i["qty"] or 0) for i in items):
-        voice_text += " Kuch dawai baad mein milegi, clinic aapko batayega."
+        voice_text += " " + texts["later"]
     photos = [
         {
             "packet_no": i["packet_no"],
@@ -57,19 +62,29 @@ def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
         p["id"],
         visit["id"],
         "pdf",
-        "Aapki parchi (PDF). Ye link 7 din tak chalega.",
+        texts["pdf_text"],
         {"url": documents.prescription_link(visit["id"]), "name": f"Parchi-{visit['id']}.pdf"},
     )
-    _add(conn, p["id"], visit["id"], "voice", voice_text, {"language": "hi-IN"})
+    _add(conn, p["id"], visit["id"], "voice", voice_text, {"language": texts["voice_lang"]})
     _add(
         conn,
         p["id"],
         visit["id"],
         "photos",
-        "Aapki dawai, packet number ke saath",
+        texts["packets"],
         {"items": photos},
     )
-    payload = outbox_payload(visit["id"], greeting, voice_text, items)
+    closing = visit.get("closing_note")
+    if closing:
+        _add(conn, p["id"], visit["id"], "text", closing, {})
+    payload = outbox_payload(visit["id"], greeting, voice_text, items, texts)
+    payload["pdf_url"] = config.public_url(documents.prescription_pdf_link(visit["id"]))
+    payload["pdf_name"] = f"Parchi-{visit['id']}.pdf"
+    payload["closing"] = closing
+    # The worker fills {when} with the moment the PDF goes out (IST).
+    payload["thanks"] = (
+        f"Hi {p['name'] or 'there'}, thank you for visiting {clinic['name']} on {{when}}."
+    )
     conn.execute(
         """INSERT OR IGNORE INTO outbox (clinic_id, kind, to_phone, payload, status, dedupe_key)
            VALUES (?, 'rx_voice_note', ?, ?, ?, ?)""",
@@ -84,7 +99,7 @@ def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
     )
 
 
-def medicine_line(item: dict) -> str:
+def medicine_line(item: dict, days_word: str = "din") -> str:
     """One line of the WhatsApp medicine list: packet number, brand, dose."""
     dose = ", ".join(
         str(x)
@@ -92,7 +107,7 @@ def medicine_line(item: dict) -> str:
             item.get("amount") and item.get("unit") == "ml" and f"{item['amount']:g} ml",
             item.get("dose"),
             item.get("timing"),
-            item.get("days") and f"{item['days']} din",
+            item.get("days") and f"{item['days']} {days_word}",
         )
         if x
     )
@@ -100,16 +115,20 @@ def medicine_line(item: dict) -> str:
     return f"{line} ({dose})" if dose else line
 
 
-def outbox_payload(visit_id: int, greeting: str, voice_text: str, items: list[dict]) -> dict:
+def outbox_payload(
+    visit_id: int, greeting: str, voice_text: str, items: list[dict], texts: dict | None = None
+) -> dict:
     """Everything the worker needs, so it never reads other modules' tables."""
-    lines = [medicine_line(i) for i in items]
+    texts = texts or extraction.patient_texts("hi")
+    lines = [medicine_line(i, texts["days_word"]) for i in items]
     return {
         "visit_id": visit_id,
         "greeting": greeting,
         "voice_text": voice_text,
-        "language": "hi-IN",
+        "language": texts["voice_lang"],
         "medicines": lines,
-        "medicines_text": "\n".join(["Aapki dawai, packet number ke saath:", *lines]),
+        "medicines_text": "\n".join([texts["packets"] + ":", *lines]),
+        "pdf_caption": texts["pdf_caption"],
     }
 
 

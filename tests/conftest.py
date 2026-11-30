@@ -46,6 +46,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr("app.config.DATA_DIR", tmp_path)
     for key in ("GROQ_API_KEY", "WA_TOKEN", "WA_PHONE_NUMBER_ID", "SESSION_SECRET"):
         monkeypatch.delenv(key, raising=False)
+    # Tests never reach the internet: the voice note goes out as text (its real fallback path).
+    monkeypatch.setenv("VOICE_NOTE_AUDIO", "off")
     from app.main import app
 
     with StaffClient(app) as c:
