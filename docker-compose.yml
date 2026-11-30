@@ -5,7 +5,7 @@ services:
       args:
         WITH_VOICE: ${WITH_VOICE:-0}
     ports:
-      - "8000:8000"
+      - "${PORT:-8000}:8000"
     # Compose fills ${...} from .env when it exists. With no .env every value is empty and the app
     # uses its fallbacks. Works on any Compose v2, unlike env_file "required: false" (v2.24+).
     environment:

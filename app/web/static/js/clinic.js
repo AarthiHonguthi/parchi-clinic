@@ -170,14 +170,24 @@ async function registerPage() {
   $("#c-phone").onkeydown = (e) => e.key === "Enter" && $("#c-go").click();
 }
 
+// The consent question in the patient's own language, with a reading aid for the front desk.
+const CONSENT_ASK = {
+  hi: { q: "Kya hum aapki parchi record kar sakte hain?", yes: "Haan, yes", no: "Nahi, no" },
+  te: { q: "మీ పర్చీ కోసం రికార్డ్ చేయవచ్చా?", say: "Mee parchi kosam record cheyavachchaa?", yes: "అవును, yes", no: "వద్దు, no" },
+  kn: { q: "ನಿಮ್ಮ ಪರ್ಚಿಗಾಗಿ ರೆಕಾರ್ಡ್ ಮಾಡಬಹುದೇ?", say: "Nimma parchigaagi record maadabahude?", yes: "ಹೌದು, yes", no: "ಬೇಡ, no" },
+  en: { q: "May we record this visit for your parchi?", yes: "Yes", no: "No" },
+};
+
 function registered(r) {
   const p = r.patient;
+  const ask = CONSENT_ASK[p.language] || CONSENT_ASK.hi;
   $("#c-result").innerHTML = `<div class="card">
     <div class="row">${avatar(p.name || p.phone)}<div><b style="font-size:16px">${esc(p.name || p.phone)}</b><div class="muted">${r.new ? "New patient" : "Returning patient"} · ${esc(p.phone)}</div></div></div>
     ${r.last ? `<p class="muted" style="margin:12px 0 0">Last visit: ${esc(r.last.complaints || "")} · ${r.last.items.map((i) => esc(i.brand)).join(", ")}</p>` : ""}
     ${r.needs_consent
-      ? `<div style="margin-top:16px"><div class="muted">Ask the patient:</div><div class="consent">"Kya hum aapki parchi record kar sakte hain?"</div>
-         <div class="row"><button class="btn lg" id="c-yes">${icon("check")} Haan, yes</button><button class="btn lg ghost" id="c-no">Nahi, no</button></div>
+      ? `<div style="margin-top:16px"><div class="muted">Ask the patient:</div><div class="consent">"${esc(ask.q)}"</div>
+         ${ask.say ? `<div class="muted" style="margin:-4px 0 10px">Say: ${esc(ask.say)}</div>` : ""}
+         <div class="row"><button class="btn lg" id="c-yes">${icon("check")} ${esc(ask.yes)}</button><button class="btn lg ghost" id="c-no">${esc(ask.no)}</button></div>
          <p class="muted">Without a yes, nothing is recorded.</p></div>`
       : `<div style="margin-top:16px"><button class="btn lg" id="c-queue">${icon("arrow")} Send to the doctor's queue</button></div>`}
   </div>`;
