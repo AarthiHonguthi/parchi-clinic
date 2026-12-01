@@ -1,8 +1,11 @@
 # Parchi Clinic
 
-Voice-first app for small-town clinics where the doctor also runs the medicine shelf. The doctor talks, Parchi drafts the prescription from the clinic's own shelf, the doctor approves, the pharmacist packs, and the patient gets a Hindi voice note with photos of each medicine.
+Voice-first app for small-town clinics where the doctor also runs the medicine shelf. The doctor talks with the patient in Telugu, Hindi or English. Parchi matches every medicine to what is actually on this clinic's shelf, flags anything unsure, and the doctor approves. The pharmacist packs it, stock is deducted, and the patient gets the parchi PDF and a voice note in their own language on WhatsApp, so a patient who cannot read can still listen.
 
-Built for the Scaler x Wispr "India Runs on Voice" hackathon.
+Built for the Scaler x Wispr "India Runs on Voice" hackathon by Team Waveloom.
+
+- **Demo video (3 min):** YOUTUBE_LINK
+- **Pitch deck:** [docs/Parchi-Clinic-Pitch-Deck.pdf](docs/Parchi-Clinic-Pitch-Deck.pdf)
 
 ## Run
 
@@ -16,7 +19,7 @@ To use real providers, copy `.env.example` to `.env` and fill in the keys.
 
 ## WhatsApp (optional)
 
-With `WA_TOKEN` and `WA_PHONE_NUMBER_ID` set, pressing Ready on the pharmacist screen also sends the patient, on their real WhatsApp: the `hello_world` template (to open the chat), a short greeting, the Hindi voice note as an MP3 audio message, and the medicine list with packet numbers. Without these keys nothing changes and `/phone` stays the channel.
+With `WA_TOKEN` and `WA_PHONE_NUMBER_ID` set, pressing Ready on the pharmacist screen also sends the patient two messages on their real WhatsApp: the parchi PDF with a thank-you caption (needs `PUBLIC_URL` so Meta can fetch it), and the voice note as an audio message in a free neural voice in the patient's language. If the audio cannot be made, the same words go as text; without `PUBLIC_URL` it falls back to text messages. Without these keys nothing changes and `/phone` stays the channel.
 
 Setup with Meta's free test number:
 
@@ -26,7 +29,7 @@ Setup with Meta's free test number:
 4. From that phone, send any message to the test business number once. Free-form messages (greeting, audio, list) are only allowed within 24 hours of the patient's last message; the template alone is allowed outside it.
 5. Put both values in `.env` and restart. `/api/health` shows `whatsapp: true`.
 
-Messages go through the outbox: the worker retries with backoff up to 5 times and never sends a step twice. `GET /api/messages/outbox/{visit_id}` shows `in_app`, `pending`, `sent` or `failed` with the reason. The voice note's words go as a text message. `sent` means Meta accepted the message; with the webhook on, a later delivery failure (for example the 24-hour window) turns the row `failed` with Meta's reason.
+Messages go through the outbox: the worker retries with backoff up to 5 times and never sends a step twice. `GET /api/messages/outbox/{visit_id}` shows `in_app`, `pending`, `sent` or `failed` with the reason. `sent` means Meta accepted the message; with the webhook on, a later delivery failure (for example the 24-hour window) turns the row `failed` with Meta's reason.
 
 ### Receiving replies (webhook)
 
