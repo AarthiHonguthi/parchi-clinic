@@ -4,6 +4,8 @@ Voice-first app for small-town clinics where the doctor also runs the medicine s
 
 Built for the Scaler x Wispr "India Runs on Voice" hackathon by Team Waveloom.
 
+[![Parchi Clinic demo video](https://img.youtube.com/vi/elc9_UMuScc/maxresdefault.jpg)](https://www.youtube.com/watch?v=elc9_UMuScc)
+
 - **Demo video (3 min):** https://www.youtube.com/watch?v=elc9_UMuScc
 - **Pitch deck:** [docs/Parchi-Clinic-Pitch-Deck.pdf](docs/Parchi-Clinic-Pitch-Deck.pdf)
 
