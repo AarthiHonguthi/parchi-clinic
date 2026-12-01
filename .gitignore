@@ -12,6 +12,7 @@ node_modules/
 demo/
 docs/*
 !docs/engineering/
+!docs/Parchi-Clinic-Pitch-Deck.pdf
 activity*.md
 act*.md
 
