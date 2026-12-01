@@ -13,6 +13,7 @@ demo/
 docs/*
 !docs/engineering/
 !docs/Parchi-Clinic-Pitch-Deck.pdf
+!docs/hld.png
 activity*.md
 act*.md
 

@@ -4,10 +4,42 @@ Voice-first app for small-town clinics where the doctor also runs the medicine s
 
 Built for the Scaler x Wispr "India Runs on Voice" hackathon by Team Waveloom.
 
-[![Parchi Clinic demo video](https://img.youtube.com/vi/elc9_UMuScc/maxresdefault.jpg)](https://www.youtube.com/watch?v=elc9_UMuScc)
+![Parchi Clinic high-level design](docs/hld.png)
 
 - **Demo video (3 min):** https://www.youtube.com/watch?v=elc9_UMuScc
 - **Pitch deck:** [docs/Parchi-Clinic-Pitch-Deck.pdf](docs/Parchi-Clinic-Pitch-Deck.pdf)
+
+## What it hears, what it says back
+
+### 1. The doctor says a medicine, Parchi finds it on this clinic's shelf
+
+Every name is matched only against the medicines this clinic has in stock, by spelling and by sound. Anything unsure is flagged, never guessed.
+
+| Doctor says | Parchi picks | Status | Why |
+|---|---|---|---|
+| *azee thral* | Azithral 500 | 🟢 green | Sounds like it: phonetic key `ajtrl` = `ajtrl`, score 95. Next best is ORS at 67 |
+| *Crosin* | Crocin 500 | 🟢 green | Sounds like it, score 95 |
+| *Paracetamol 500* | Crocin 500 | 🟢 green | Same salt and strength on the shelf |
+| *Pan* | Pan 40 or Pan-D? | 🟡 yellow | Two medicines tie at 90. The doctor taps one |
+| *zeefi* | Azithral 500 or Zifi 200? | 🟡 yellow | Both score 67, too close to choose |
+| *Combiflam* | nothing | 🔴 red | Not on this clinic's shelf. Never added silently |
+
+The server refuses to approve while any line is yellow or red (HTTP 409). Hiding a button is not the check; the route is.
+
+### 2. The patient hears it in their own language, by colour
+
+Many patients cannot read the medicine names, so the voice note says what each medicine looks like. It is a fixed template filled only with what the doctor approved; no AI-written text reaches the patient.
+
+| Medicine | Telugu | Hindi | English |
+|---|---|---|---|
+| Azithral 500, morning, after food, 3 days | ఈ తెల్ల మాత్ర, Azithral 500, ఉదయం మాత్రమే, భోజనం తర్వాత, 3 రోజులు. | Ye safed goli, Azithral 500, sirf subah, khane ke baad, teen din. | This white tablet, Azithral 500, morning only, after food, for 3 days. |
+| Montair LC, night, 5 days | ఈ గులాబీ మాత్ర, Montair LC, రాత్రి మాత్రమే, 5 రోజులు. | Ye gulabi goli, Montair LC, sirf raat, paanch din. | This pink tablet, Montair LC, night only, for 5 days. |
+| ORS, when needed | ఈ నారింజ ప్యాకెట్, ORS, అవసరమైనప్పుడు మాత్రమే. | Ye narangi packet, ORS, zaroorat padne par. | This orange sachet, ORS, only when needed. |
+| Alex Syrup 5 ml, three times, 5 days | ఈ ఎర్ర సిరప్, Alex Syrup, 5 ml, ఉదయం, మధ్యాహ్నం, రాత్రి, భోజనం తర్వాత, 5 రోజులు. | Ye laal syrup, Alex Syrup, 5 ml, subah, dopahar aur raat, khane ke baad, paanch din. | This red syrup, Alex Syrup, 5 ml, morning, afternoon and night, after food, for 5 days. |
+
+On WhatsApp it arrives as two messages: the parchi PDF with "Hi <name>, thank you for visiting <clinic> on <date, time>", then this voice note as real audio in a free neural voice (Telugu, Hindi or English).
+
+Every line above is real output from the matcher and the voice-note templates on the demo shelf.
 
 ## Run
 
