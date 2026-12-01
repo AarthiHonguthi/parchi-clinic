@@ -1,128 +1,185 @@
-# Parchi Clinic
+# పర్చీ · पर्ची · Parchi Clinic
 
-Voice-first app for small-town clinics where the doctor also runs the medicine shelf. The doctor talks with the patient in Telugu, Hindi or English. Parchi matches every medicine to what is actually on this clinic's shelf, flags anything unsure, and the doctor approves. The pharmacist packs it, stock is deducted, and the patient gets the parchi PDF and a voice note in their own language on WhatsApp, so a patient who cannot read can still listen.
+**The doctor talks. The patient just listens.**
 
-Built for the Scaler x Wispr "India Runs on Voice" hackathon by Team Waveloom.
+In a small-town clinic the doctor also runs the medicine shelf. The parchi is handwritten, the medicine names are in English, and many older patients cannot read either. They go home with a strip of tablets and a memory of "white one in the morning, I think".
 
-![Parchi Clinic high-level design](docs/hld.png)
+Parchi listens to the consultation in Telugu, Hindi or English, finds each medicine on **this clinic's own shelf**, and flags anything it is unsure of. The doctor approves, the pharmacist packs, stock is deducted, and the patient gets the parchi PDF and a **voice note in their own language** on WhatsApp: *"ఈ తెల్ల మాత్ర, Azithral 500, ఉదయం మాత్రమే, భోజనం తర్వాత, 3 రోజులు."*
 
-- **Demo video (3 min):** https://www.youtube.com/watch?v=elc9_UMuScc
-- **Pitch deck:** [docs/Parchi-Clinic-Pitch-Deck.pdf](docs/Parchi-Clinic-Pitch-Deck.pdf)
+> Built for the Scaler × Wispr Flow hackathon *India Runs on Voice*, Healthcare track, by **Team Waveloom**.
 
-## What it hears, what it says back
+**▶ Demo video:** https://www.youtube.com/watch?v=elc9_UMuScc · **Pitch deck:** [docs/Parchi-Clinic-Pitch-Deck.pdf](docs/Parchi-Clinic-Pitch-Deck.pdf)
 
-### 1. The doctor says a medicine, Parchi finds it on this clinic's shelf
+| | |
+|---|---|
+| **Who** | Dispensing doctors in small towns: one doctor, one compounder at the front desk, one shelf, a queue of patients who speak Telugu or Hindi. |
+| **Problem** | Handwritten parchis, English medicine names, shelf stock kept in the head. Patients who cannot read forget the dose by evening. |
+| **Why voice** | The consultation is already spoken. Parchi turns that talk into the prescription, and turns the prescription back into speech for the patient. |
 
-Every name is matched only against the medicines this clinic has in stock, by spelling and by sound. Anything unsure is flagged, never guessed.
+### What the patient gets on WhatsApp
 
-| Doctor says | Parchi picks | Status | Why |
+<img src="docs/whatsapp.png" alt="Real WhatsApp delivery: parchi PDF with a thank-you caption in English and Telugu, then a 27-second Telugu voice note" width="620">
+
+Two messages, sent from a real run: the parchi PDF with a thank-you line and the time of the visit, then the voice note as real audio in a free neural Telugu voice.
+
+---
+
+## Run it (no keys needed)
+
+```bash
+docker compose up --build
+```
+
+Open **http://localhost:8000** and sign in as any role. Any password works in the demo.
+
+* No `.env` and no API keys needed. The screen says which keys are missing, and every feature falls back: browser speech for speech-to-text, a rule parser for extraction, the in-app patient phone at **/phone** for WhatsApp.
+* To use real providers, copy `.env.example` to `.env` and fill in the keys you have. All are free tier.
+* Port 8000 taken? Set `PORT=8080` in `.env`.
+
+---
+
+## One visit, end to end
+
+| # | Who | Says or does | Parchi does |
 |---|---|---|---|
-| *azee thral* | Azithral 500 | 🟢 green | Sounds like it: phonetic key `ajtrl` = `ajtrl`, score 95. Next best is ORS at 67 |
-| *Crosin* | Crocin 500 | 🟢 green | Sounds like it, score 95 |
-| *Paracetamol 500* | Crocin 500 | 🟢 green | Same salt and strength on the shelf |
-| *Pan* | Pan 40 or Pan-D? | 🟡 yellow | Two medicines tie at 90. The doctor taps one |
-| *zeefi* | Azithral 500 or Zifi 200? | 🟡 yellow | Both score 67, too close to choose |
-| *Combiflam* | nothing | 🔴 red | Not on this clinic's shelf. Never added silently |
+| 1 | Compounder | Registers the patient, language **తెలుగు** | Asks for consent in Telugu: *మీ పర్చీ కోసం రికార్డ్ చేయవచ్చా?* Stores it with a timestamp before any recording |
+| 2 | Patient | *Doctor garu, rendu rojula nundi jwaram, gonthu noppi* | Labels the line **Patient**. Notes the complaint: fever and sore throat for 2 days |
+| 3 | Doctor | *azee thral 500 roju okati, tinna tarvata, moodu rojulu* | 🟢 **Azithral 500**, once a day, after food, 3 days, 3 tablets |
+| 4 | Doctor | *pan ek subah khali pet paanch din* | 🟡 **Pan 40 or Pan-D?** Two medicines are too close. The doctor taps one |
+| 5 | Patient | *maa intlo combiflam undi, adi vesukovacha?* | Goes under **patient mentioned**, never into the prescription |
+| 6 | Doctor | Presses **Approve** | Refused (HTTP 409) while any line is yellow or red. Every edit is logged |
+| 7 | Pharmacist | Packs and presses **Ready** (or says *"ho gaya"*) | One transaction: oldest expiry first, expired batches skipped, stock ledger rows and the WhatsApp outbox row written together |
+| 8 | Patient's phone | | Parchi PDF + Telugu voice note on WhatsApp (screenshot above) |
 
-The server refuses to approve while any line is yellow or red (HTTP 409). Hiding a button is not the check; the route is.
+The audio is deleted after transcription. Only the transcript and the structured record are kept.
 
-### 2. The patient hears it in their own language, by colour
+### The doctor says a medicine, Parchi finds it on the shelf
 
-Many patients cannot read the medicine names, so the voice note says what each medicine looks like. It is a fixed template filled only with what the doctor approved; no AI-written text reaches the patient.
+Every name is matched only against the medicines this clinic has, by spelling and by sound. Anything unsure is flagged, never guessed.
 
-| Medicine | Telugu | Hindi | English |
+| Doctor says | Parchi picks | | Why |
+|---|---|---|---|
+| *azee thral* | Azithral 500 | 🟢 | Sounds the same: phonetic key `ajtrl` = `ajtrl`, score 95. Next best, ORS, is far behind |
+| *Crosin* | Crocin 500 | 🟢 | Sounds the same, score 95 |
+| *Paracetamol 500* | Crocin 500 | 🟢 | Same salt and strength on this shelf |
+| *Pan* | Pan 40 or Pan-D? | 🟡 | Two medicines tie at 90. The doctor taps one |
+| *zeefi* | Azithral 500 or Zifi 200? | 🟡 | Both score 67, too close to choose |
+| *Combiflam* | nothing | 🔴 | Not on this shelf. Never added silently |
+
+### The patient hears it in their own language, by colour
+
+The voice note says what each medicine looks like, because the patient may not be able to read the name. It is a fixed template filled only with what the doctor approved. No AI-written text reaches a patient.
+
+| Medicine | తెలుగు | हिंदी | English |
 |---|---|---|---|
 | Azithral 500, morning, after food, 3 days | ఈ తెల్ల మాత్ర, Azithral 500, ఉదయం మాత్రమే, భోజనం తర్వాత, 3 రోజులు. | Ye safed goli, Azithral 500, sirf subah, khane ke baad, teen din. | This white tablet, Azithral 500, morning only, after food, for 3 days. |
 | Montair LC, night, 5 days | ఈ గులాబీ మాత్ర, Montair LC, రాత్రి మాత్రమే, 5 రోజులు. | Ye gulabi goli, Montair LC, sirf raat, paanch din. | This pink tablet, Montair LC, night only, for 5 days. |
 | ORS, when needed | ఈ నారింజ ప్యాకెట్, ORS, అవసరమైనప్పుడు మాత్రమే. | Ye narangi packet, ORS, zaroorat padne par. | This orange sachet, ORS, only when needed. |
 | Alex Syrup 5 ml, three times, 5 days | ఈ ఎర్ర సిరప్, Alex Syrup, 5 ml, ఉదయం, మధ్యాహ్నం, రాత్రి, భోజనం తర్వాత, 5 రోజులు. | Ye laal syrup, Alex Syrup, 5 ml, subah, dopahar aur raat, khane ke baad, paanch din. | This red syrup, Alex Syrup, 5 ml, morning, afternoon and night, after food, for 5 days. |
 
-On WhatsApp it arrives as two messages: the parchi PDF with "Hi <name>, thank you for visiting <clinic> on <date, time>", then this voice note as real audio in a free neural voice (Telugu, Hindi or English).
+Every line in these tables is real output from the app on the demo shelf.
 
-Every line above is real output from the matcher and the voice-note templates on the demo shelf.
+---
 
-## Run
+## When things go wrong
 
-```
-docker compose up
-```
+| Situation | What Parchi does |
+|---|---|
+| Medicine name heard badly | Matched by sound against this shelf. Below 85, or the top two within 8 points: 🟡, the doctor picks |
+| Medicine not on the shelf | 🔴 *not on shelf*. Approve stays blocked until the doctor replaces or removes it |
+| Dose or days missing | 🟡 *Missing dose and days*. Never filled in by a guess |
+| Patient names a medicine | Listed under *patient mentioned*, never added to the prescription |
+| Doctor presses Approve with a yellow line | Server refuses with 409. Hiding the button is not the check; the route is |
+| Batch expired | Excluded in the query. Stock is taken from the oldest batch that is still good |
+| Pharmacist taps Ready twice | Same `request_id`, so stock is deducted once |
+| No Groq key, or Groq down | Browser speech recognition, then the rule parser |
+| Neural voice fails | The same words go as a text message |
+| WhatsApp down, or no key | Outbox retries with backoff, 5 tries, never sends a step twice. The in-app phone always works |
+| Patient replies on WhatsApp | Text or voice note reaches the doctor (voice is transcribed, audio not kept). Check-in buttons *Theek hoon / Abhi theek nahi* |
 
-Open http://localhost:8000. No API keys needed. Features without a key fall back to browser speech, a rule-based parser and the in-app patient phone, and the screen shows which keys are missing.
+---
 
-To use real providers, copy `.env.example` to `.env` and fill in the keys.
+## Guardrails
 
-## WhatsApp (optional)
+**Safe**
+- **AI understands, code decides, doctor approves.** The LLM only labels speakers and writes down medicine names as heard. The shelf matcher picks the medicine, and only from this clinic's shelf.
+- **The doctor approval gate is on the server.** Nothing reaches the pharmacist or the patient before it.
+- **Fixed voice-note templates.** The patient only ever hears approved fields.
 
-With `WA_TOKEN` and `WA_PHONE_NUMBER_ID` set, pressing Ready on the pharmacist screen also sends the patient two messages on their real WhatsApp: the parchi PDF with a thank-you caption (needs `PUBLIC_URL` so Meta can fetch it), and the voice note as an audio message in a free neural voice in the patient's language. If the audio cannot be made, the same words go as text; without `PUBLIC_URL` it falls back to text messages. Without these keys nothing changes and `/phone` stays the channel.
+**Trustworthy**
+- **Stock is a ledger.** `stock_movement` is append-only. Quantity is `SUM(delta)`. No UPDATE, no DELETE.
+- **Every draft edit is logged**, so the drug-name error rate can be measured. An approved visit is never edited in place.
+- **Consent before recording**, stored with a timestamp. Audio deleted after transcription. No audio or transcripts in logs.
+- **Money in integer paise.** Never float.
 
-Setup with Meta's free test number:
+**Scalable**
+- **Modular monolith.** One FastAPI process, one SQLite file, one container. Modules talk only through `interfaces.py`, enforced by a test.
+- **Every table has `clinic_id`.** A second clinic is a data change, not a migration.
+- **Vendors at the edge.** Groq, WhatsApp and the voice live only in `app/providers/`, each with a timeout, retry budget, circuit breaker and fallback. Free tier only.
 
-1. Create an app at developers.facebook.com, add the WhatsApp product.
-2. In WhatsApp > API Setup copy the temporary access token (`WA_TOKEN`, lasts 24 hours; use a System User token for longer) and the Phone number ID (`WA_PHONE_NUMBER_ID`).
-3. Add the patient's number as a test recipient ("To" list) and confirm the code Meta sends.
-4. From that phone, send any message to the test business number once. Free-form messages (greeting, audio, list) are only allowed within 24 hours of the patient's last message; the template alone is allowed outside it.
-5. Put both values in `.env` and restart. `/api/health` shows `whatsapp: true`.
+---
 
-Messages go through the outbox: the worker retries with backoff up to 5 times and never sends a step twice. `GET /api/messages/outbox/{visit_id}` shows `in_app`, `pending`, `sent` or `failed` with the reason. `sent` means Meta accepted the message; with the webhook on, a later delivery failure (for example the 24-hour window) turns the row `failed` with Meta's reason.
+## Architecture
 
-### Receiving replies (webhook)
+![Parchi Clinic high-level design](docs/hld.png)
 
-With the webhook on, what a patient sends on WhatsApp reaches the clinic:
+| Path | What it is |
+|---|---|
+| [`app/modules/visits`](app/modules/visits) | Consent, transcript, draft, the approve gate |
+| [`app/modules/extraction`](app/modules/extraction) | Transcript to draft: speakers, items, dose parser, rule fallback, voice-note templates |
+| [`app/modules/shelf`](app/modules/shelf) | Medicines and the fuzzy + phonetic matcher |
+| [`app/modules/stock`](app/modules/stock) | Append-only ledger, oldest expiry first, bills |
+| [`app/modules/messaging`](app/modules/messaging) | Patient messages, outbox rows |
+| [`app/modules/documents`](app/modules/documents) | Parchi PDF and signed links |
+| [`app/modules/followups`](app/modules/followups), [`reminders`](app/modules/reminders) | Check-ins and dose reminders |
+| [`app/modules/inbox`](app/modules/inbox) | WhatsApp webhook, signature checked |
+| [`app/modules/auth`](app/modules/auth) | Staff login, `require(role)` on every staff route |
+| [`app/providers`](app/providers) | Groq (speech-to-text, extraction), WhatsApp, neural voice |
+| [`app/worker`](app/worker) | Outbox sender and check-in scheduler |
+| [`migrations`](migrations) | Numbered SQL migrations |
+| [`tests`](tests) | 194 tests on a real SQLite database, no mocks of our own code |
 
-- Text ("abhi bhi bukhar hai") shows in the doctor's patient replies and in the referral summary.
-- A voice note is downloaded, turned into text by Groq Whisper and stored as text. The audio is never saved. Without a Groq key it shows as "(Voice note aaya, saaf nahi suna)".
-- The check-in goes with **Theek hoon / Abhi theek nahi** buttons; a tap answers it. A typed answer ("theek hoon", "abhi bhi bukhar hai") also answers an open check-in, and the patient's own words are kept.
-- Unknown numbers are ignored. A message Meta sends twice is stored once.
+---
 
-Setup, after the steps above:
+## WhatsApp setup (optional)
 
-1. Put a long random string in `WA_VERIFY_TOKEN`, and the app secret (Meta app > App settings > Basic) in `WA_APP_SECRET`. Restart.
-2. Give the app a public HTTPS address. For a demo: `cloudflared tunnel --url http://localhost:8000` (or deploy).
-3. Meta app > WhatsApp > Configuration > Webhook: callback URL `https://<that address>/api/whatsapp/webhook`, verify token = `WA_VERIFY_TOKEN`. Save, then subscribe to the `messages` field.
-4. Optional: in WhatsApp Manager create a check-in template with one body variable (the patient's name) and two quick-reply buttons, "Theek hoon" then "Abhi theek nahi". Put its name in `WA_CHECKIN_TEMPLATE`. Without it, the check-in's buttons only reach a patient who messaged the clinic in the last 24 hours.
+<details>
+<summary>Send the real PDF and voice note to a phone</summary>
 
-Every POST must carry Meta's `X-Hub-Signature-256`; without `WA_APP_SECRET` the webhook answers 503 and reads nothing.
+With `WA_TOKEN`, `WA_PHONE_NUMBER_ID` and `PUBLIC_URL` set, pressing **Ready** on the pharmacist screen sends the patient two messages: the parchi PDF with a thank-you caption (Meta fetches it from `PUBLIC_URL`), then the voice note as audio. If the audio cannot be made, the same words go as text. Without `PUBLIC_URL` it falls back to text messages. Without the keys, `/phone` stays the channel.
+
+1. Create an app at developers.facebook.com and add the WhatsApp product.
+2. In WhatsApp > API Setup copy the access token (`WA_TOKEN`; the temporary one lasts 24 hours, a System User token can be set to never expire) and the Phone number ID (`WA_PHONE_NUMBER_ID`).
+3. Add the patient's number as a test recipient and confirm the code Meta sends.
+4. From that phone, message the test business number once. Free-form messages are only allowed within 24 hours of the patient's last message.
+5. Give the app a public HTTPS address, for example `cloudflared tunnel --url http://localhost:8000`, and put it in `PUBLIC_URL`.
+6. Restart. `/api/health` shows `whatsapp: true`.
+
+`GET /api/messages/outbox/{visit_id}` shows `in_app`, `pending`, `sent` or `failed` with the reason.
+</details>
+
+<details>
+<summary>Receive replies (webhook)</summary>
+
+1. Put a long random string in `WA_VERIFY_TOKEN` and the app secret (Meta app > App settings > Basic) in `WA_APP_SECRET`. Restart.
+2. Meta app > WhatsApp > Configuration > Webhook: callback `https://<public address>/api/whatsapp/webhook`, verify token = `WA_VERIFY_TOKEN`. Subscribe to `messages`.
+3. Optional: a check-in template with one variable (the name) and two quick-reply buttons, "Theek hoon" and "Abhi theek nahi". Put its name in `WA_CHECKIN_TEMPLATE`.
+
+Every POST must carry Meta's `X-Hub-Signature-256`. Without `WA_APP_SECRET` the webhook answers 503 and reads nothing. Unknown numbers are ignored, and a message Meta sends twice is stored once.
+</details>
+
+---
 
 ## Local dev
 
-```
+```bash
 python -m venv .venv
-.venv/Scripts/activate        # Windows; on Mac/Linux: source .venv/bin/activate
+.venv/Scripts/activate        # Mac/Linux: source .venv/bin/activate
 pip install -r requirements-dev.txt
 uvicorn app.main:app --reload
 pytest
+ruff check . && ruff format --check .
 ```
-
-## Layout
-
-```
-app/
-  main.py            FastAPI app, routes, static files
-  config.py          env and provider key status
-  db.py              SQLite (WAL) connection and migrations
-  modules/           one folder per domain
-    auth/            staff PIN login, roles
-    visits/          consent, transcript, draft, approve
-    extraction/      transcript to structured draft, dose parsing
-    shelf/           medicines and name matching
-    stock/           append-only ledger, FIFO by expiry, bills
-    documents/       prescription PDF
-    messaging/       patient voice note, photos, replies
-    reminders/       dose reminders
-  providers/         Groq (speech-to-text, extraction) and WhatsApp, with fallbacks
-  worker/            outbox sender
-  web/               HTML, CSS, JS for the three screens
-migrations/          SQL schema
-seed/                demo shelf and patients
-tests/
-```
-
-## Safety rules
-
-- Nothing reaches the pharmacist or patient before the doctor approves.
-- The matcher, not the AI, picks the medicine, and only from this clinic's shelf.
-- Stock is a ledger of movements. Expired batches are never picked.
-- Audio is deleted after transcription.
 
 ## License
 
