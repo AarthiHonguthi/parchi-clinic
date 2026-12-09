@@ -184,3 +184,5 @@ ruff check . && ruff format --check .
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+Contributor: Aarthi
