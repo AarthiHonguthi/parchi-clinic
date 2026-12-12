@@ -149,7 +149,7 @@ async function registerPage() {
   view().innerHTML = `<div class="grid g-main">
     <div>
       <div class="card"><div class="card-h"><h2>Register patient</h2></div>
-        <label>Phone number (patient ID)</label><input id="c-phone" inputmode="numeric" maxlength="14" placeholder="98765 00001" autofocus>
+        <label>Phone number (patient ID)</label><input id="c-phone" inputmode="numeric" maxlength="14" placeholder="Type the patient's 10-digit mobile number" autofocus>
         <div class="grid" style="grid-template-columns:2fr 1fr 1fr;gap:12px">
           <div><label>Name</label><input id="c-name"></div>
           <div><label>Age</label><input id="c-age" inputmode="numeric"></div>
