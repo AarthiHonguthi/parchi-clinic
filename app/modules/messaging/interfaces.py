@@ -4,7 +4,14 @@ import sqlite3
 
 from app.modules.messaging import service
 
-__all__ = ["delivery_failed", "notify", "prescription_given", "record_reply", "replies"]
+__all__ = [
+    "delivery_failed",
+    "notify",
+    "prescription_given",
+    "record_reply",
+    "replies",
+    "requeue_reengagement",
+]
 
 
 def delivery_failed(conn: sqlite3.Connection, wa_message_id: str, error: str) -> bool:
@@ -39,3 +46,9 @@ def record_reply(conn: sqlite3.Connection, patient_id: int, text: str, payload: 
 def replies(conn: sqlite3.Connection, patient_id: int) -> list[dict]:
     """Everything the patient sent, oldest first: [{text, created_at}]."""
     return service.replies(conn, patient_id)
+
+
+def requeue_reengagement(conn: sqlite3.Connection, patient_id: int) -> int:
+    """The patient messaged the clinic number: retry their messages that failed only because the
+    24-hour window was closed. Returns how many were queued again."""
+    return service.requeue_reengagement(conn, patient_id)

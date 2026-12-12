@@ -310,3 +310,42 @@ def test_dose_button_for_someone_else_does_nothing(hook):
     }
     post(hook, [button])
     assert dose_outcomes(hook, pid) == []
+
+
+# A failed 24-hour message is retried once the patient writes
+
+
+def failed_row(phone, key, error, payload=None):
+    body = {"text": "slip", "error": error, **(payload or {})}
+    with db.session() as conn:
+        conn.execute(
+            """INSERT INTO outbox (clinic_id, kind, to_phone, payload, status, tries, dedupe_key)
+               VALUES (1, 'appointment', ?, ?, 'failed', 1, ?)""",
+            (phone, json.dumps(body), key),
+        )
+
+
+def outbox_state(key):
+    with db.session() as conn:
+        r = conn.execute(
+            "SELECT status, tries, payload FROM outbox WHERE dedupe_key = ?", (key,)
+        ).fetchone()
+    return r["status"], r["tries"], json.loads(r["payload"])
+
+
+def test_reply_requeues_failed_24h_message(hook):
+    register(hook)
+    failed_row(PHONE, "k-24h", "whatsapp 400 code 131047: re-engage", {"done": ["template"]})
+    post(hook, [text("wamid.R1", "hi")])
+    status, tries, payload = outbox_state("k-24h")
+    assert (status, tries) == ("pending", 0)
+    assert "error" not in payload and payload["done"] == ["template"]
+
+
+def test_reply_leaves_other_failures_and_other_patients(hook):
+    register(hook)
+    failed_row(PHONE, "k-other", "whatsapp 400 code 131026: not on WhatsApp")
+    failed_row("9876500099", "k-else", "whatsapp 400 code 131047: re-engage")
+    post(hook, [text("wamid.R2", "hi")])
+    assert outbox_state("k-other")[0] == "failed"
+    assert outbox_state("k-else")[0] == "failed"
