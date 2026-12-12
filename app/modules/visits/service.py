@@ -174,10 +174,32 @@ def enqueue(
     if not p["consent_at"]:
         raise VisitError("Consent needed before this patient's visit can be recorded", 403)
     open_row = conn.execute(
-        "SELECT id FROM visit WHERE patient_id = ? AND state IN ('queued','recording','draft')",
+        """SELECT id, state, doctor_id FROM visit
+           WHERE patient_id = ? AND state IN ('queued','recording','draft')""",
         (patient_id,),
     ).fetchone()
     if open_row:
+        # Waiting with no doctor yet (registered earlier, or the old single queue): this is the
+        # moment a doctor is picked, so it gets the doctor, a token and the fee now.
+        if (
+            doctor_id is not None
+            and open_row["doctor_id"] is None
+            and open_row["state"] == "queued"
+        ):
+            doc = auth.doctor(conn, doctor_id)
+            with transaction(conn):
+                conn.execute(
+                    """UPDATE visit SET doctor_id = ?, token = ?, fee_paise = ?,
+                       reason = COALESCE(reason, ?) WHERE id = ?""",
+                    (
+                        doctor_id,
+                        next_token(conn, doctor_id),
+                        doc["fee_paise"] if doc else None,
+                        (reason or "").strip() or None,
+                        open_row["id"],
+                    ),
+                )
+                audit(conn, "compounder", "assign_doctor", f"visit:{open_row['id']}")
         return visit(conn, open_row["id"])
     with transaction(conn):
         token, fee = (None, None)

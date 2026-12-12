@@ -178,3 +178,15 @@ def test_public_links_work_for_a_second_hospital(anon, tmp_path, monkeypatch):
     with TestClient(app) as stranger:
         r = stranger.get(url)
     assert r.status_code == 200 and r.content.startswith(b"%PDF")
+
+
+def test_waiting_patient_without_doctor_gets_doctor_token_and_slip(client):
+    """Trishna is seeded waiting with no doctor. Sending her to a doctor must assign him, give a
+    token and send the slip, not fail with 'This visit has no doctor yet'."""
+    pid = next(p["id"] for p in client.get("/api/patients").json() if p["name"] == "Trishna")
+    r = client.post(f"/api/patients/{pid}/queue", json={"doctor_id": 1, "reason": "bukhar"})
+    assert r.status_code == 200, r.text
+    v = r.json()
+    assert v["doctor_id"] == 1 and v["token"] >= 1 and v["slip"]
+    again = client.post(f"/api/patients/{pid}/queue", json={"doctor_id": 1}).json()
+    assert again["id"] == v["id"] and again["token"] == v["token"]  # no second token
