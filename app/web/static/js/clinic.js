@@ -561,7 +561,7 @@ async function doctorHome() {
       ${statCard(st.approved_today, "Approved today", "checkCircle", "t-green")}
       ${statCard(st.patients, "Patients on record", "users", "t-violet")}
     </div>
-    <div class="card"><div class="card-h"><h2>Today's queue</h2><a id="h-open">Open consultation</a></div>${queueList(q, true)}</div>
+    <div class="card"><div class="card-h"><h2>Today's queue</h2><a id="h-open">Open consultation</a></div>${queueList(q.filter((v) => v.state === "queued"), true)}</div>
   </div>`;
   if (next) $("#h-next").onclick = () => go("consult", { visitId: next.id, autoListen: true });
   if (real) $("#h-real").onclick = async () => {
@@ -1164,15 +1164,6 @@ async function packingPage(result) {
   counts({ packing: packing.length });
   view().innerHTML = `${result || ""}<div class="grid" style="gap:18px">${packing.length ? packing.map(packCard).join("") : `<div class="card">${empty("package", "No approved prescriptions waiting.")}</div>`}</div>`;
   $$("[data-ready]").forEach((b) => (b.onclick = () => give(Number(b.dataset.ready))));
-  $$("[data-say]").forEach((b) => (b.onclick = async () => {
-    b.classList.add("on");
-    const said = await listenOnce();
-    b.classList.remove("on");
-    const c = await api("POST", "/api/pharmacy/command", { text: said });
-    if (c.action === "ready") give(Number(b.dataset.say));
-    else toast(`${c.message}${said ? ` (heard "${said}")` : ""}`);
-  }));
-  if (S.autoListen && packing.length) { S.autoListen = false; $("[data-say]").click(); }
 }
 
 function packCard(v) {
@@ -1181,8 +1172,7 @@ function packCard(v) {
     ${v.items.map((i) => `<div class="item"><span class="packet">${i.packet_no}</span>${medPhoto(i)}
       <div class="t"><b>${esc(i.brand)} <span class="muted">× ${i.qty}</span></b><span class="muted">${esc(i.dose)} · ${esc(i.timing || "")} · ${i.days} days · batch ${esc(i.from_batch || "–")}</span>
       ${i.in_stock < i.qty ? `<div style="color:var(--red-strong);font-weight:600;font-size:13px">Only ${i.in_stock} in stock: give these, the rest stays pending</div>` : ""}</div></div>`).join("")}
-    <div class="row" style="margin-top:14px"><button class="mic" data-say="${v.id}" title='Say "ready" or "ho gaya"'>${icon("mic")}</button>
-      <span class="muted">Say "ready" or "ho gaya"</span><span class="spacer"></span><button class="btn lg" data-ready="${v.id}">${icon("check")} Ready</button></div></div>`;
+    <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn lg" data-ready="${v.id}">${icon("check")} Ready</button></div></div>`;
 }
 
 async function give(visitId) {
