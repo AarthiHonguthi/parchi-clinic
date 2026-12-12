@@ -7,8 +7,8 @@ import html
 import sqlite3
 import time
 
-from app import config
 from app.modules.auth import interfaces as auth
+from app.tenant import cid
 
 LINK_DAYS = 7
 
@@ -18,20 +18,26 @@ def link_token(visit_id: int, days: int = LINK_DAYS) -> str:
     return f"{visit_id}.{exp}.{auth.sign(f'parchi:{visit_id}:{exp}')}"
 
 
-def check_token(token: str) -> int | None:
+def check_token(token: str, kind: str = "parchi") -> int | None:
     """Visit id if the link is genuine and not expired, else None."""
     try:
         vid, exp, sig = token.split(".")
         visit_id, expires = int(vid), int(exp)
     except ValueError:
         return None
-    if expires < time.time() or not auth.verify(f"parchi:{visit_id}:{expires}", sig):
+    if expires < time.time() or not auth.verify(f"{kind}:{visit_id}:{expires}", sig):
         return None
     return visit_id
 
 
+def slip_token(visit_id: int, days: int = LINK_DAYS) -> str:
+    """Signed link to a visit's appointment slip. Its own kind, so it never opens a parchi."""
+    exp = int(time.time()) + days * 86400
+    return f"{visit_id}.{exp}.{auth.sign(f'slip:{visit_id}:{exp}')}"
+
+
 def _clinic(conn: sqlite3.Connection) -> dict:
-    row = conn.execute("SELECT * FROM clinic WHERE id = ?", (config.CLINIC_ID,)).fetchone()
+    row = conn.execute("SELECT * FROM clinic WHERE id = ?", (cid(),)).fetchone()
     return dict(row) if row else {"name": "Clinic", "doctor_name": "", "address": ""}
 
 

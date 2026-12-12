@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from app import tenant
 from app.db import session
 from app.modules.auth.interfaces import require
 from app.modules.followups import service
@@ -46,4 +47,8 @@ def send_now(reminder_id: int):
 
 @router.post("/checkins/{reminder_id}/answer")
 def answer(reminder_id: int, body: Answer):
-    return _run(service.answer, reminder_id, body.ok)
+    with session() as conn:
+        row = conn.execute("SELECT clinic_id FROM reminder WHERE id = ?", (reminder_id,))
+        clinic = (row.fetchone() or {"clinic_id": 0})["clinic_id"]
+    with tenant.use(clinic):
+        return _run(service.answer, reminder_id, body.ok)

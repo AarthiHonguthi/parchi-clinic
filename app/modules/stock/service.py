@@ -4,13 +4,11 @@ import json
 import re
 import sqlite3
 
-from app import config
 from app.db import transaction
 from app.modules.messaging import interfaces as messaging
 from app.modules.shelf import interfaces as shelf
 from app.modules.visits import interfaces as visits
-
-C = config.CLINIC_ID
+from app.tenant import cid
 
 # The only phrases the pharmacist screen accepts. Anything else: "samjha nahi, dobara boliye".
 READY_PHRASES = re.compile(
@@ -72,7 +70,7 @@ def give(conn: sqlite3.Connection, visit_id: int, request_id: str) -> dict:
                 conn.execute(
                     """INSERT INTO stock_movement (clinic_id, batch_id, delta, reason, visit_id)
                        VALUES (?, ?, ?, 'given', ?)""",
-                    (C, b["id"], -take, visit_id),
+                    (cid(), b["id"], -take, visit_id),
                 )
                 picks.append({"batch_no": b["batch_no"], "expiry": b["expiry"], "qty": take})
                 got += take
@@ -93,7 +91,7 @@ def give(conn: sqlite3.Connection, visit_id: int, request_id: str) -> dict:
         bill_id = conn.execute(
             "INSERT INTO bill (clinic_id, visit_id, total_paise, lines_json, request_id)"
             " VALUES (?,?,?,?,?)",
-            (C, visit_id, total, json.dumps(lines), request_id),
+            (cid(), visit_id, total, json.dumps(lines), request_id),
         ).lastrowid
         visits.mark_given(conn, visit_id, given)
         messaging.prescription_given(conn, visits.visit(conn, visit_id))
@@ -114,7 +112,7 @@ def summary(conn: sqlite3.Connection) -> dict:
     rows = conn.execute(
         "SELECT * FROM bill WHERE clinic_id = ? AND date(created_at) = date('now')"
         " ORDER BY id DESC",
-        (C,),
+        (cid(),),
     ).fetchall()
     packed = []
     for r in rows:

@@ -30,7 +30,7 @@ Two messages, sent from a real run: the parchi PDF with a thank-you line and the
 docker compose up --build
 ```
 
-Open **http://localhost:8000** and sign in with a demo account (DR-001, CMP-001, PH-001, password `demo1234`), or **Create an account** for any role. Doctors pick a specialization; at registration the compounder writes the problem and Parchi shows only the doctors who fit it.
+Open **http://localhost:8000** and sign in with a demo account (DR-001, CMP-001, PH-001, password `demo1234`), or **Create an account** for any role: register a new hospital (you get a Hospital ID and join code) or join one with both. Each hospital's staff, patients and stock are separate. Doctors pick a specialization and fee; at registration the compounder writes the problem, Parchi shows only the doctors who fit it, and the patient gets an appointment slip PDF (token, expected time, fee) on WhatsApp. Doctors refer patients to other hospitals by Hospital ID.
 
 * No `.env` and no API keys needed. The screen says which keys are missing, and every feature falls back: browser speech for speech-to-text, a rule parser for extraction, the in-app patient phone at **/phone** for WhatsApp.
 * To use real providers, copy `.env.example` to `.env` and fill in the keys you have. All are free tier.

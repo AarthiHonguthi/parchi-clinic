@@ -12,7 +12,11 @@ from app.modules.visits import service
 __all__ = [
     "VisitError",
     "approved_waiting",
+    "appointment",
     "audit",
+    "clinic_of_patient",
+    "clinic_of_visit",
+    "find_by_phone_anywhere",
     "doctor_owns_visit",
     "enqueue",
     "find_by_phone",
@@ -26,6 +30,33 @@ __all__ = [
 ]
 
 VisitError = service.VisitError
+
+
+def appointment(conn: sqlite3.Connection, visit_id: int) -> dict:
+    """The appointment slip's fields for a visit sent to a doctor."""
+    return service.appointment(conn, visit_id)
+
+
+def clinic_of_visit(conn: sqlite3.Connection, visit_id: int) -> int | None:
+    """The hospital a visit belongs to, from any hospital. For public links and workers."""
+    row = conn.execute("SELECT clinic_id FROM visit WHERE id = ?", (visit_id,)).fetchone()
+    return row["clinic_id"] if row else None
+
+
+def clinic_of_patient(conn: sqlite3.Connection, patient_id: int) -> int | None:
+    row = conn.execute("SELECT clinic_id FROM patient WHERE id = ?", (patient_id,)).fetchone()
+    return row["clinic_id"] if row else None
+
+
+def find_by_phone_anywhere(conn: sqlite3.Connection, phone: str) -> dict | None:
+    """The most recently seen patient with this phone in any hospital (WhatsApp replies)."""
+    row = conn.execute(
+        """SELECT p.* FROM patient p LEFT JOIN visit v ON v.patient_id = p.id
+           WHERE p.phone = ? GROUP BY p.id
+           ORDER BY MAX(COALESCE(v.created_at, p.created_at)) DESC LIMIT 1""",
+        (phone,),
+    ).fetchone()
+    return dict(row) if row else None
 
 
 def find_by_phone(conn: sqlite3.Connection, phone: str) -> dict | None:

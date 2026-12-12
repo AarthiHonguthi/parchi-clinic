@@ -3,11 +3,10 @@
 import sqlite3
 from datetime import UTC, datetime
 
-from app import config
 from app.db import transaction
 from app.modules.visits import interfaces as visits
+from app.tenant import cid
 
-C = config.CLINIC_ID
 KINDS = ("new", "follow_up", "review")
 STATUSES = ("booked", "arrived", "done", "no_show", "cancelled")
 
@@ -46,7 +45,7 @@ def between(conn: sqlite3.Connection, start: str, end: str) -> list[dict]:
            LEFT JOIN visit v ON v.id = b.visit_id
            WHERE b.clinic_id = ? AND b.starts_at >= ? AND b.starts_at < ?
            ORDER BY b.starts_at""",
-        (C, _utc(start), _utc(end)),
+        (cid(), _utc(start), _utc(end)),
     ).fetchall()
     return [_row(r) for r in rows]
 
@@ -56,7 +55,7 @@ def one(conn: sqlite3.Connection, booking_id: int) -> dict:
         """SELECT b.*, p.name, p.phone, p.age, p.sex, v.state AS visit_state
            FROM booking b JOIN patient p ON p.id = b.patient_id
            LEFT JOIN visit v ON v.id = b.visit_id WHERE b.id = ? AND b.clinic_id = ?""",
-        (booking_id, C),
+        (booking_id, cid()),
     ).fetchone()
     if not row:
         raise ScheduleError("Appointment not found", 404)
@@ -79,7 +78,7 @@ def create(
     clash = conn.execute(
         """SELECT 1 FROM booking WHERE clinic_id = ? AND status IN ('booked', 'arrived')
            AND starts_at = ?""",
-        (C, start),
+        (cid(), start),
     ).fetchone()
     if clash:
         raise ScheduleError("That time is already booked. Pick another slot.", 409)
@@ -87,7 +86,7 @@ def create(
         bid = conn.execute(
             """INSERT INTO booking (clinic_id, patient_id, starts_at, minutes, reason, kind,
                created_by) VALUES (?,?,?,?,?,?,?)""",
-            (C, patient_id, start, minutes, (reason or "").strip()[:200] or None, kind, by),
+            (cid(), patient_id, start, minutes, (reason or "").strip()[:200] or None, kind, by),
         ).lastrowid
         visits.audit(conn, by, "book", f"booking:{bid}")
     return one(conn, bid)

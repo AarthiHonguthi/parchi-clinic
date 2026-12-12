@@ -92,3 +92,14 @@ this records what is left.
 - [ ] Test the AI specialist suggestion on Render with the real Groq key (local runs used the keyword rules).
 - [ ] Schedule "Arrived" and the sample visit still go to the shared (unassigned) queue; let the booking pick a doctor.
 - [ ] Password reset (today: none). Set `SESSION_SECRET` on Render so sessions survive redeploys.
+
+## 2026-12-12: Hospitals, appointment slip, referrals by Hospital ID (plan 0013)
+
+- [x] Hospital is the top entity; create (Hospital ID + join code) or join at sign-up.
+- [x] Appointment slip PDF (hospital, doctor, token, times, problem, fee) to the patient's WhatsApp.
+- [x] Refer to another hospital by Hospital ID; "Referred to us" list in the target hospital.
+- [ ] Render did not auto-deploy the 2026-12-12 push (still old code after 15 min); check Render's repo/branch and auto-deploy setting, or deploy manually.
+- [ ] Hospital admin: rotate the join code, remove staff, edit hospital name/address.
+- [ ] The /phone demo lists patients of every hospital; scope it or keep it demo-only.
+- [ ] "Referred to us": one-click register of the referred patient into this hospital.
+- [ ] Doctor can change their fee after sign-up.

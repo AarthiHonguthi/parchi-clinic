@@ -11,12 +11,11 @@ import sqlite3
 from app import config
 from app.modules.documents import interfaces as documents
 from app.modules.extraction import interfaces as extraction
-
-C = config.CLINIC_ID
+from app.tenant import cid
 
 
 def _clinic(conn: sqlite3.Connection) -> sqlite3.Row:
-    return conn.execute("SELECT * FROM clinic WHERE id = ?", (C,)).fetchone()
+    return conn.execute("SELECT * FROM clinic WHERE id = ?", (cid(),)).fetchone()
 
 
 def _add(conn, patient_id: int, visit_id: int | None, kind: str, text: str, payload: dict) -> None:
@@ -24,7 +23,7 @@ def _add(conn, patient_id: int, visit_id: int | None, kind: str, text: str, payl
         """INSERT INTO patient_message
            (clinic_id, patient_id, visit_id, direction, kind, text, payload)
            VALUES (?,?,?,'out',?,?,?)""",
-        (C, patient_id, visit_id, kind, text, json.dumps(payload, ensure_ascii=False)),
+        (cid(), patient_id, visit_id, kind, text, json.dumps(payload, ensure_ascii=False)),
     )
 
 
@@ -89,7 +88,7 @@ def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
         """INSERT OR IGNORE INTO outbox (clinic_id, kind, to_phone, payload, status, dedupe_key)
            VALUES (?, 'rx_voice_note', ?, ?, ?, ?)""",
         (
-            C,
+            cid(),
             p["phone"],
             json.dumps(payload, ensure_ascii=False),
             # The worker sends 'pending' rows over WhatsApp. Without keys the /phone demo shows it.
@@ -136,7 +135,7 @@ def outbox_status(conn: sqlite3.Connection, visit_id: int) -> dict:
     """How the patient's messages for this visit are going: in_app, pending, sent or failed."""
     row = conn.execute(
         "SELECT status, tries, payload FROM outbox WHERE clinic_id = ? AND dedupe_key = ?",
-        (C, f"rx-{visit_id}"),
+        (cid(), f"rx-{visit_id}"),
     ).fetchone()
     if not row:
         return {"visit_id": visit_id, "status": None}
@@ -155,8 +154,8 @@ def patients(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
         """SELECT p.id, p.name, p.phone, COUNT(m.id) AS messages, MAX(m.created_at) AS last_at
            FROM patient p LEFT JOIN patient_message m ON m.patient_id = p.id
-           WHERE p.clinic_id = ? GROUP BY p.id ORDER BY last_at IS NULL, last_at DESC, p.name""",
-        (C,),
+           GROUP BY p.id ORDER BY last_at IS NULL, last_at DESC, p.name""",
+        (),
     ).fetchall()
     return [dict(r) for r in rows]
 
@@ -178,7 +177,7 @@ def reply(
     conn.execute(
         """INSERT INTO patient_message (clinic_id, patient_id, direction, kind, text, payload)
            VALUES (?, ?, 'in', 'text', ?, ?)""",
-        (C, patient_id, text.strip()[:500], json.dumps(payload or {}, ensure_ascii=False)),
+        (cid(), patient_id, text.strip()[:500], json.dumps(payload or {}, ensure_ascii=False)),
     )
     return thread(conn, patient_id)
 
@@ -198,7 +197,7 @@ def notify(
         """INSERT OR IGNORE INTO outbox (clinic_id, kind, to_phone, payload, status, dedupe_key)
            VALUES (?, ?, ?, ?, ?, ?)""",
         (
-            C,
+            cid(),
             kind,
             phone["phone"],
             # "text" is what the WhatsApp worker sends; without WhatsApp, /phone shows it.
@@ -225,8 +224,8 @@ def replies(conn: sqlite3.Connection, patient_id: int) -> list[dict]:
 def delivery_failed(conn: sqlite3.Connection, wa_message_id: str, error: str) -> bool:
     """The worker keeps every id Meta returned in payload["wamids"]. Find that row, mark it."""
     row = conn.execute(
-        "SELECT id, payload FROM outbox WHERE clinic_id = ? AND payload LIKE ?",
-        (C, f'%"{wa_message_id}"%'),
+        "SELECT id, payload FROM outbox WHERE payload LIKE ?",
+        (f'%"{wa_message_id}"%',),
     ).fetchone()
     if not row:
         return False

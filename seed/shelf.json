@@ -9,7 +9,8 @@
       "name": "Dr. Ashok",
       "role": "doctor",
       "login": "DR-001",
-      "specialization": "General Physician"
+      "specialization": "General Physician",
+      "fee_paise": 20000
     },
     {
       "name": "Ramu",

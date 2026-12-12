@@ -6,7 +6,7 @@ and closes unanswered ones. Always runs, with or without WhatsApp: without it th
 import asyncio
 import logging
 
-from app import db
+from app import db, tenant
 from app.modules.followups import interfaces as followups
 
 log = logging.getLogger("parchi.checkins")
@@ -14,8 +14,15 @@ INTERVAL_S = 60
 
 
 def run_once() -> dict:
+    """Sweep every hospital's check-ins, each as its own hospital."""
+    total = {"sent": 0, "closed": 0}
     with db.session() as conn:
-        return followups.sweep(conn)
+        for row in conn.execute("SELECT id FROM clinic").fetchall():
+            with tenant.use(row["id"]):
+                done = followups.sweep(conn)
+            for k in total:
+                total[k] += done.get(k, 0)
+    return total
 
 
 async def loop() -> None:

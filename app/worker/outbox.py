@@ -12,7 +12,7 @@ import logging
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
-from app import config, db
+from app import db
 from app.providers import tts, whatsapp
 from app.providers.base import ProviderUnavailable
 
@@ -35,9 +35,9 @@ def backoff_seconds(tries: int) -> int:
 
 def due(conn: sqlite3.Connection, limit: int = 10) -> list[sqlite3.Row]:
     return conn.execute(
-        """SELECT * FROM outbox WHERE clinic_id = ? AND status = 'pending'
+        """SELECT * FROM outbox WHERE status = 'pending'
            AND next_try_at <= datetime('now') ORDER BY id LIMIT ?""",
-        (config.CLINIC_ID, limit),
+        (limit,),
     ).fetchall()
 
 
@@ -64,6 +64,8 @@ def steps_for(row: sqlite3.Row) -> tuple[str, ...]:
         # template may go. With WA_CHECKIN_TEMPLATE its quick-reply buttons carry the answer;
         # without it, the opening template then reply buttons (these work inside the window).
         return ("checkin_template",) if whatsapp.checkin_template() else ("template", "buttons")
+    if row["kind"] == "appointment" and json.loads(row["payload"]).get("pdf_url"):
+        return ("template", "slip")
     # Booking confirmation and referral link: one fixed-template text.
     return ("template", "text")
 
@@ -137,6 +139,16 @@ def deliver(conn: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
                     payload["voice_sent_as"] = "text"
         elif step == "medicines":
             send(whatsapp.text_message(to, payload["medicines_text"]))
+        elif step == "slip":
+            # The appointment slip PDF; Meta fetches it from PUBLIC_URL.
+            send(
+                whatsapp.document_message(
+                    to,
+                    payload["pdf_url"],
+                    payload.get("name") or "Appointment.pdf",
+                    payload["text"],
+                )
+            )
         elif step == "text":
             send(whatsapp.text_message(to, payload["text"]))
         elif step == "buttons":

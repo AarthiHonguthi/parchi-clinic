@@ -1,13 +1,12 @@
 import json
 import sqlite3
+from datetime import UTC, datetime, timedelta
 
-from app import config
 from app.db import transaction
 from app.modules.auth import interfaces as auth
 from app.modules.extraction import interfaces as extraction
 from app.modules.shelf import interfaces as shelf
-
-C = config.CLINIC_ID
+from app.tenant import cid
 
 
 class VisitError(Exception):
@@ -22,7 +21,7 @@ def audit(
     conn.execute(
         "INSERT INTO audit (clinic_id, actor, action, entity, before, after) VALUES (?,?,?,?,?,?)",
         (
-            C,
+            cid(),
             actor,
             action,
             entity,
@@ -37,7 +36,7 @@ def audit(
 
 def patient(conn: sqlite3.Connection, patient_id: int) -> dict:
     row = conn.execute(
-        "SELECT * FROM patient WHERE id = ? AND clinic_id = ?", (patient_id, C)
+        "SELECT * FROM patient WHERE id = ? AND clinic_id = ?", (patient_id, cid())
     ).fetchone()
     if not row:
         raise VisitError("patient not found", 404)
@@ -46,7 +45,7 @@ def patient(conn: sqlite3.Connection, patient_id: int) -> dict:
 
 def find_by_phone(conn: sqlite3.Connection, phone: str) -> dict | None:
     row = conn.execute(
-        "SELECT * FROM patient WHERE phone = ? AND clinic_id = ?", (phone, C)
+        "SELECT * FROM patient WHERE phone = ? AND clinic_id = ?", (phone, cid())
     ).fetchone()
     return dict(row) if row else None
 
@@ -65,7 +64,7 @@ def register(
     with transaction(conn):
         pid = conn.execute(
             "INSERT INTO patient (clinic_id, phone, name, age, sex, language) VALUES (?,?,?,?,?,?)",
-            (C, phone, name, age, sex, language),
+            (cid(), phone, name, age, sex, language),
         ).lastrowid
         audit(conn, "compounder", "register", f"patient:{pid}")
     return {"patient": patient(conn, pid), "new": True}
@@ -122,7 +121,7 @@ def items(conn: sqlite3.Connection, visit_id: int) -> list[dict]:
 
 def visit(conn: sqlite3.Connection, visit_id: int) -> dict:
     row = conn.execute(
-        "SELECT * FROM visit WHERE id = ? AND clinic_id = ?", (visit_id, C)
+        "SELECT * FROM visit WHERE id = ? AND clinic_id = ?", (visit_id, cid())
     ).fetchone()
     if not row:
         raise VisitError("visit not found", 404)
@@ -146,7 +145,7 @@ def visit(conn: sqlite3.Connection, visit_id: int) -> dict:
 def check_doctor(conn: sqlite3.Connection, visit_id: int, staff_id: int) -> None:
     """A doctor may open their own visits and unassigned ones, never another doctor's."""
     row = conn.execute(
-        "SELECT doctor_id FROM visit WHERE id = ? AND clinic_id = ?", (visit_id, C)
+        "SELECT doctor_id FROM visit WHERE id = ? AND clinic_id = ?", (visit_id, cid())
     ).fetchone()
     if not row:
         raise VisitError("visit not found", 404)
@@ -181,9 +180,15 @@ def enqueue(
     if open_row:
         return visit(conn, open_row["id"])
     with transaction(conn):
+        token, fee = (None, None)
+        if doctor_id is not None:
+            token = next_token(conn, doctor_id)
+            doc = auth.doctor(conn, doctor_id)
+            fee = doc["fee_paise"] if doc else None
         vid = conn.execute(
-            "INSERT INTO visit (clinic_id, patient_id, doctor_id, reason) VALUES (?, ?, ?, ?)",
-            (C, patient_id, doctor_id, (reason or "").strip() or None),
+            "INSERT INTO visit (clinic_id, patient_id, doctor_id, reason, token, fee_paise) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (cid(), patient_id, doctor_id, (reason or "").strip() or None, token, fee),
         ).lastrowid
         audit(conn, "compounder", "enqueue", f"visit:{vid}")
     return visit(conn, vid)
@@ -198,7 +203,7 @@ def queue(conn: sqlite3.Connection, doctor_id: int | None = None) -> list[dict]:
            WHERE v.clinic_id = ? AND v.state IN ('queued', 'recording', 'draft')
              AND (? IS NULL OR v.doctor_id IS NULL OR v.doctor_id = ?)
            ORDER BY v.created_at, v.id""",
-        (C, doctor_id, doctor_id),
+        (cid(), doctor_id, doctor_id),
     ).fetchall()
     names = {d["id"]: d["name"] for d in auth.doctors(conn)}
     return [dict(r) | {"doctor": names.get(r["doctor_id"])} for r in rows]
@@ -289,7 +294,7 @@ def _write_items(conn: sqlite3.Connection, visit_id: int, rows: list[dict]) -> N
                unit)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
-                C,
+                cid(),
                 visit_id,
                 i,
                 it.get("heard"),
@@ -333,7 +338,7 @@ def end(conn: sqlite3.Connection, visit_id: int) -> dict:
         _write_items(conn, visit_id, draft["items"])
         conn.execute(
             "INSERT INTO ai_draft (clinic_id, visit_id, provider, raw_json) VALUES (?,?,?,?)",
-            (C, visit_id, provider, raw),
+            (cid(), visit_id, provider, raw),
         )
     return visit(conn, visit_id) | {"provider": provider, "voices": voices}
 
@@ -381,7 +386,7 @@ def _log_edit(conn, visit_id, item_id, field, before, after) -> None:
         "INSERT INTO draft_edit (clinic_id, visit_id, rx_item_id, field, before, after)"
         " VALUES (?,?,?,?,?,?)",
         (
-            C,
+            cid(),
             visit_id,
             item_id,
             field,
@@ -462,7 +467,7 @@ def add_item(
             """INSERT INTO rx_item (clinic_id, visit_id, position, medicine_id, status, flag_reason,
                dose,
                timing, days, qty, confidence) VALUES (?,?,?,?,?,?,?,?,?,?,1.0)""",
-            (C, visit_id, pos, medicine_id, status, flag, dose, timing, days, qty),
+            (cid(), visit_id, pos, medicine_id, status, flag, dose, timing, days, qty),
         ).lastrowid
         _log_edit(conn, visit_id, item_id, "added", None, medicine_id)
     return visit(conn, visit_id)
@@ -532,7 +537,7 @@ def _add_heard(conn, visit_id: int, heard: str, m, fields: dict) -> None:
         """INSERT INTO rx_item (clinic_id, visit_id, position, heard, status, flag_reason,
            options_json, dose, timing, days, qty, confidence) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
-            C,
+            cid(),
             visit_id,
             pos,
             heard,
@@ -647,7 +652,8 @@ def approve(
 
 def approved_waiting(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
-        "SELECT id FROM visit WHERE clinic_id = ? AND state = 'approved' ORDER BY approved_at", (C,)
+        "SELECT id FROM visit WHERE clinic_id = ? AND state = 'approved' ORDER BY approved_at",
+        (cid(),),
     ).fetchall()
     return [visit(conn, r["id"]) for r in rows]
 
@@ -673,7 +679,7 @@ def history(conn: sqlite3.Connection, patient_id: int, limit: int | None = None)
         """SELECT id FROM visit WHERE patient_id = ? AND clinic_id = ?
            AND state IN ('approved', 'given')
            ORDER BY COALESCE(approved_at, created_at) DESC, id DESC LIMIT ?""",
-        (patient_id, C, -1 if limit is None else limit),
+        (patient_id, cid(), -1 if limit is None else limit),
     ).fetchall()
     return [visit(conn, r["id"]) for r in rows]
 
@@ -698,41 +704,50 @@ def stats(conn: sqlite3.Connection, doctor_id: int | None = None) -> dict:
     def one(sql: str, *args) -> int:
         return conn.execute(sql, args).fetchone()[0]
 
+    c = cid()
     drafted = one(
         """SELECT COUNT(*) FROM rx_item r JOIN visit v ON v.id = r.visit_id
-           WHERE v.id IN (SELECT visit_id FROM ai_draft) AND v.state IN ('approved', 'given')"""
+           WHERE v.clinic_id = ? AND v.id IN (SELECT visit_id FROM ai_draft)
+             AND v.state IN ('approved', 'given')""",
+        c,
     )
     # Picking an option on a yellow row is a confirmation; only replacing the AI's pick counts.
     changed = one(
-        """SELECT COUNT(DISTINCT rx_item_id) FROM draft_edit
-           WHERE (field = 'medicine' AND before IS NOT NULL) OR field = 'removed'"""
+        """SELECT COUNT(DISTINCT e.rx_item_id) FROM draft_edit e
+           JOIN visit v ON v.id = e.visit_id
+           WHERE v.clinic_id = ?
+             AND ((e.field = 'medicine' AND e.before IS NOT NULL) OR e.field = 'removed')""",
+        c,
     )
     rate = round(100 * changed / (drafted + changed), 1) if drafted + changed else None
+    mine = (c, doctor_id, doctor_id)
     return {
         "waiting": one(
-            "SELECT COUNT(*) FROM visit WHERE state = 'queued' "
+            "SELECT COUNT(*) FROM visit WHERE clinic_id = ? AND state = 'queued' "
             "AND (? IS NULL OR doctor_id IS NULL OR doctor_id = ?)",
-            doctor_id,
-            doctor_id,
+            *mine,
         ),
         "in_consultation": one(
-            "SELECT COUNT(*) FROM visit WHERE state IN ('recording', 'draft') "
+            "SELECT COUNT(*) FROM visit WHERE clinic_id = ? AND state IN ('recording', 'draft') "
             "AND (? IS NULL OR doctor_id IS NULL OR doctor_id = ?)",
-            doctor_id,
-            doctor_id,
+            *mine,
         ),
         "approved_today": one(
-            "SELECT COUNT(*) FROM visit WHERE date(approved_at) = date('now') "
+            "SELECT COUNT(*) FROM visit WHERE clinic_id = ? AND date(approved_at) = date('now') "
             "AND (? IS NULL OR doctor_id IS NULL OR doctor_id = ?)",
-            doctor_id,
-            doctor_id,
+            *mine,
         ),
-        "given_today": one("SELECT COUNT(*) FROM visit WHERE date(given_at) = date('now')"),
+        "given_today": one(
+            "SELECT COUNT(*) FROM visit WHERE clinic_id = ? AND date(given_at) = date('now')", c
+        ),
         "registered_today": one(
-            "SELECT COUNT(*) FROM patient WHERE date(created_at) = date('now')"
+            "SELECT COUNT(*) FROM patient WHERE clinic_id = ? AND date(created_at) = date('now')",
+            c,
         ),
-        "patients": one("SELECT COUNT(*) FROM patient"),
-        "approved_visits": one("SELECT COUNT(*) FROM visit WHERE state IN ('approved', 'given')"),
+        "patients": one("SELECT COUNT(*) FROM patient WHERE clinic_id = ?", c),
+        "approved_visits": one(
+            "SELECT COUNT(*) FROM visit WHERE clinic_id = ? AND state IN ('approved', 'given')", c
+        ),
         "drafted_items": drafted,
         "drug_name_corrections": changed,
         "drug_name_error_rate": rate,
@@ -750,7 +765,7 @@ def patients_list(conn: sqlite3.Connection) -> list[dict]:
                      AND v.state IN ('approved', 'given')
                      ORDER BY COALESCE(v.approved_at, v.created_at) DESC LIMIT 1) AS last_complaint
            FROM patient p WHERE p.clinic_id = ? ORDER BY last_visit DESC, p.name""",
-        (C,),
+        (cid(),),
     ).fetchall()
     return [dict(r) for r in rows]
 
@@ -795,3 +810,68 @@ def use_final_transcript(conn: sqlite3.Connection, visit_id: int, segments: list
             (json.dumps(lines, ensure_ascii=False), visit_id),
         )
     return len(lines)
+
+
+MINUTES_PER_PATIENT = 10
+
+
+def next_token(conn: sqlite3.Connection, doctor_id: int) -> int:
+    """Token numbers start at 1 for each doctor every day (India time)."""
+    row = conn.execute(
+        """SELECT COALESCE(MAX(token), 0) FROM visit
+           WHERE clinic_id = ? AND doctor_id = ?
+             AND date(created_at, '+330 minutes') = date('now', '+330 minutes')""",
+        (cid(), doctor_id),
+    ).fetchone()
+    return row[0] + 1
+
+
+def waive_fee(conn: sqlite3.Connection, visit_id: int) -> None:
+    """A free follow-up costs nothing."""
+    conn.execute("UPDATE visit SET fee_paise = 0 WHERE id = ? AND clinic_id = ?", (visit_id, cid()))
+
+
+def _ist(ts: str) -> datetime:
+    return datetime.fromisoformat(ts).replace(tzinfo=UTC) + timedelta(minutes=330)
+
+
+def _clock(t: datetime) -> str:
+    return f"{t.hour % 12 or 12}:{t:%M} {'AM' if t.hour < 12 else 'PM'}"
+
+
+def appointment(conn: sqlite3.Connection, visit_id: int) -> dict:
+    """Everything on the appointment slip. Only what the front desk entered or the server
+    worked out (token, wait, fee): nothing written by a model reaches the patient."""
+    v = visit(conn, visit_id)
+    if not v.get("doctor_id"):
+        raise VisitError("This visit has no doctor yet", 409)
+    p = v["patient"]
+    doc = auth.doctor(conn, v["doctor_id"]) or {}
+    h = auth.hospital(conn, v["clinic_id"]) or {}
+    ahead = conn.execute(
+        """SELECT COUNT(*) FROM visit WHERE clinic_id = ? AND doctor_id = ? AND id < ?
+           AND state IN ('queued', 'recording', 'draft')""",
+        (cid(), v["doctor_id"], visit_id),
+    ).fetchone()[0]
+    at = _ist(v["created_at"])
+    expected = at + timedelta(minutes=MINUTES_PER_PATIENT * ahead)
+    fee = v.get("fee_paise")
+    return {
+        "hospital": h.get("name") or "Clinic",
+        "hospital_id": h.get("code"),
+        "address": h.get("address"),
+        "doctor": doc.get("name") or "Doctor",
+        "specialization": doc.get("specialization"),
+        "patient": p.get("name") or "Patient",
+        "age": p.get("age"),
+        "sex": p.get("sex"),
+        "phone": p.get("phone"),
+        "token": v.get("token") or "-",
+        "date": f"{at.day} {at:%b %Y}",
+        "registered_at": _clock(at),
+        "expected_at": _clock(expected) if ahead else f"{_clock(at)} (you are next)",
+        "ahead": ahead,
+        "problem": v.get("reason"),
+        "fee": "Free follow-up" if fee == 0 else (f"Rs {fee // 100}" if fee else None),
+        "fee_paise": fee,
+    }

@@ -2,16 +2,16 @@ import logging
 import re
 import sqlite3
 
-from app import config
+from app import tenant
 from app.modules.followups import interfaces as followups
 from app.modules.messaging import interfaces as messaging
 from app.modules.shelf import interfaces as shelf
 from app.modules.visits import interfaces as visits
 from app.providers import groq, whatsapp
 from app.providers.base import ProviderUnavailable
+from app.tenant import cid
 
 log = logging.getLogger("parchi.inbox")
-C = config.CLINIC_ID
 
 VOICE_UNHEARD = "(Voice note received, could not hear it clearly)"
 # Read only while the patient has an open check-in. "Not better" is checked first, because
@@ -48,7 +48,7 @@ def _mark(conn: sqlite3.Connection, m: whatsapp.Inbound, patient_id: int | None)
     conn.execute(
         """INSERT OR IGNORE INTO inbound_message (wa_message_id, clinic_id, patient_id, kind)
            VALUES (?, ?, ?, ?)""",
-        (m.wa_message_id, C, patient_id, m.kind),
+        (m.wa_message_id, cid(), patient_id, m.kind),
     )
 
 
@@ -77,10 +77,15 @@ def _answer(conn, rid: int, ok: bool, said: str, patient_id: int) -> bool:
 def _one(conn: sqlite3.Connection, m: whatsapp.Inbound) -> str:
     if _seen(conn, m.wa_message_id):
         return "duplicate"
-    p = visits.find_by_phone(conn, whatsapp.local_number(m.from_number))
+    p = visits.find_by_phone_anywhere(conn, whatsapp.local_number(m.from_number))
     if not p:
         _mark(conn, m, None)
         return "unknown"
+    with tenant.use(p["clinic_id"]):
+        return _for_patient(conn, m, p)
+
+
+def _for_patient(conn: sqlite3.Connection, m: whatsapp.Inbound, p: dict) -> str:
     pid = p["id"]
     outcome = "reply"
     if m.kind == "button":

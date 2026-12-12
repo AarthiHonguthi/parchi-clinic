@@ -4,6 +4,7 @@ import sqlite3
 from app import config
 from app.db import transaction
 from app.modules.shelf.matcher import Candidate, candidate
+from app.tenant import cid
 
 
 def _today() -> str:
@@ -21,7 +22,7 @@ def stock_by_medicine(conn: sqlite3.Connection) -> dict[int, dict]:
         WHERE b.clinic_id = :c
         GROUP BY b.medicine_id
         """,
-        {"t": _today(), "c": config.CLINIC_ID},
+        {"t": _today(), "c": cid()},
     ).fetchall()
     return {r["medicine_id"]: {"usable": r["usable"], "expired": r["expired"]} for r in rows}
 
@@ -29,9 +30,7 @@ def stock_by_medicine(conn: sqlite3.Connection) -> dict[int, dict]:
 def medicines(conn: sqlite3.Connection) -> list[dict]:
     stock = stock_by_medicine(conn)
     out = []
-    for r in conn.execute(
-        "SELECT * FROM medicine WHERE clinic_id = ? ORDER BY brand", (config.CLINIC_ID,)
-    ):
+    for r in conn.execute("SELECT * FROM medicine WHERE clinic_id = ? ORDER BY brand", (cid(),)):
         s = stock.get(r["id"], {"usable": 0, "expired": 0})
         out.append(
             {
@@ -73,7 +72,7 @@ def ledger(conn: sqlite3.Connection, limit: int = 30) -> list[dict]:
            FROM stock_movement s JOIN batch b ON b.id = s.batch_id
            JOIN medicine m ON m.id = b.medicine_id
            WHERE s.clinic_id = ? ORDER BY s.id DESC LIMIT ?""",
-        (config.CLINIC_ID, limit),
+        (cid(), limit),
     ).fetchall()
     return [dict(r) for r in rows]
 
@@ -81,7 +80,7 @@ def ledger(conn: sqlite3.Connection, limit: int = 30) -> list[dict]:
 def candidates(conn: sqlite3.Connection) -> list[Candidate]:
     return [
         candidate(r["id"], r["brand"], r["salt"], json.loads(r["aliases"]))
-        for r in conn.execute("SELECT * FROM medicine WHERE clinic_id = ?", (config.CLINIC_ID,))
+        for r in conn.execute("SELECT * FROM medicine WHERE clinic_id = ?", (cid(),))
     ]
 
 
@@ -105,7 +104,7 @@ def add_medicine(conn: sqlite3.Connection, brand: str, form: str, actor: str) ->
         raise ShelfError(f"Form must be one of: {', '.join(FORMS)}", 422)
     same = conn.execute(
         "SELECT id FROM medicine WHERE clinic_id = ? AND lower(brand) = lower(?)",
-        (config.CLINIC_ID, brand),
+        (cid(), brand),
     ).fetchone()
     if same:
         raise ShelfError(f"{brand} is already on the shelf", 409)
@@ -113,13 +112,13 @@ def add_medicine(conn: sqlite3.Connection, brand: str, form: str, actor: str) ->
         mid = conn.execute(
             """INSERT INTO medicine (clinic_id, brand, salt, form, reorder_level, aliases)
                VALUES (?, ?, '', ?, ?, '[]')""",
-            (config.CLINIC_ID, brand, form, NEW_REORDER_LEVEL),
+            (cid(), brand, form, NEW_REORDER_LEVEL),
         ).lastrowid
         conn.execute(
             """INSERT INTO audit (clinic_id, actor, action, entity, after)
                VALUES (?, ?, 'add_medicine', ?, ?)""",
             (
-                config.CLINIC_ID,
+                cid(),
                 actor,
                 f"medicine:{mid}",
                 json.dumps({"brand": brand, "form": form}),

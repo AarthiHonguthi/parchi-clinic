@@ -10,9 +10,9 @@ from pathlib import Path
 
 from app import config
 from app.db import transaction
+from app.tenant import cid, use
 
 SEED = Path(__file__).resolve().parent.parent / "seed"
-C = config.CLINIC_ID
 
 
 def _load(name: str) -> dict:
@@ -29,7 +29,7 @@ def _visit(conn, patient_id: int, ids: dict, v: dict, state: str, when: str | No
            approved_at, given_at, created_at)
            VALUES (?,?,?,?,?,?,?,?,COALESCE(?, datetime('now')))""",
         (
-            C,
+            cid(),
             patient_id,
             state,
             v.get("complaints"),
@@ -48,7 +48,7 @@ def _visit(conn, patient_id: int, ids: dict, v: dict, state: str, when: str | No
             """INSERT INTO rx_item (clinic_id, visit_id, position, heard, medicine_id, status,
                dose, timing, days, qty, packet_no) VALUES (?,?,?,?,?,'green',?,?,?,?,?)""",
             (
-                C,
+                cid(),
                 vid,
                 i,
                 it["brand"],
@@ -71,6 +71,48 @@ def _phone(p: dict) -> str:
     return digits if len(digits) == 10 else p["phone"]
 
 
+def _shelf(conn: sqlite3.Connection, shelf: dict) -> dict[str, int]:
+    """The demo medicines, batches and opening stock for the current hospital."""
+    ids: dict[str, int] = {}
+    for m in shelf["medicines"]:
+        mid = conn.execute(
+            """INSERT INTO medicine (clinic_id, brand, salt, strength, form, colour, shape,
+               hex, price_paise, reorder_level, aliases) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                cid(),
+                m["brand"],
+                m["salt"],
+                m["strength"],
+                m["form"],
+                m["colour"],
+                m["shape"],
+                m["hex"],
+                m["price_paise"],
+                m["reorder_level"],
+                json.dumps(m["aliases"]),
+            ),
+        ).lastrowid
+        ids[m["brand"]] = mid
+        for b in m["batches"]:
+            bid = conn.execute(
+                "INSERT INTO batch (clinic_id, medicine_id, batch_no, expiry) VALUES (?,?,?,?)",
+                (cid(), mid, b["batch_no"], b["expiry"]),
+            ).lastrowid
+            conn.execute(
+                "INSERT INTO stock_movement (clinic_id, batch_id, delta, reason)"
+                " VALUES (?,?,?,'opening')",
+                (cid(), bid, b["qty"]),
+            )
+    return ids
+
+
+def copy_demo_shelf(conn: sqlite3.Connection, clinic_id: int) -> None:
+    """A new hospital starts with the demo shelf, so prescribing works at once (plan 0013).
+    Call inside the caller's transaction."""
+    with use(clinic_id):
+        _shelf(conn, _load("shelf.json"))
+
+
 def seed_if_empty(conn: sqlite3.Connection) -> bool:
     if conn.execute("SELECT 1 FROM clinic LIMIT 1").fetchone():
         return False
@@ -78,51 +120,30 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
     with transaction(conn):
         k = shelf["clinic"]
         conn.execute(
-            "INSERT INTO clinic (id, name, doctor_name, address) VALUES (?, ?, ?, ?)",
-            (C, k["name"], k["doctor_name"], k["address"]),
+            "INSERT INTO clinic (id, name, doctor_name, address, code, join_code) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (cid(), k["name"], k["doctor_name"], k["address"], f"HSP-{1000 + cid()}", "246810"),
         )
         for s in shelf["staff"]:
             conn.execute(
-                "INSERT INTO staff (clinic_id, name, role, login, specialization) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (C, s["name"], s["role"], s.get("login"), s.get("specialization")),
-            )
-        ids: dict[str, int] = {}
-        for m in shelf["medicines"]:
-            mid = conn.execute(
-                """INSERT INTO medicine (clinic_id, brand, salt, strength, form, colour, shape,
-                   hex, price_paise, reorder_level, aliases) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                "INSERT INTO staff (clinic_id, name, role, login, specialization, fee_paise) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
                 (
-                    C,
-                    m["brand"],
-                    m["salt"],
-                    m["strength"],
-                    m["form"],
-                    m["colour"],
-                    m["shape"],
-                    m["hex"],
-                    m["price_paise"],
-                    m["reorder_level"],
-                    json.dumps(m["aliases"]),
+                    cid(),
+                    s["name"],
+                    s["role"],
+                    s.get("login"),
+                    s.get("specialization"),
+                    s.get("fee_paise"),
                 ),
-            ).lastrowid
-            ids[m["brand"]] = mid
-            for b in m["batches"]:
-                bid = conn.execute(
-                    "INSERT INTO batch (clinic_id, medicine_id, batch_no, expiry) VALUES (?,?,?,?)",
-                    (C, mid, b["batch_no"], b["expiry"]),
-                ).lastrowid
-                conn.execute(
-                    "INSERT INTO stock_movement (clinic_id, batch_id, delta, reason)"
-                    " VALUES (?,?,?,'opening')",
-                    (C, bid, b["qty"]),
-                )
+            )
+        ids = _shelf(conn, shelf)
         by_phone: dict[str, int] = {}
         for p in people["patients"]:
             pid = conn.execute(
                 """INSERT INTO patient (clinic_id, phone, name, age, sex, consent_at, created_at)
                    VALUES (?,?,?,?,?,datetime('now','-60 days'),datetime('now','-60 days'))""",
-                (C, p["phone"], p["name"], p["age"], p["sex"]),
+                (cid(), p["phone"], p["name"], p["age"], p["sex"]),
             ).lastrowid
             by_phone[p["phone"]] = pid
             v = p["past_visit"]
@@ -133,7 +154,7 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
                 """INSERT INTO patient (clinic_id, phone, name, age, sex, language, consent_at,
                    created_at)
                    VALUES (?,?,?,?,?,?,datetime('now','-90 days'),datetime('now','-90 days'))""",
-                (C, _phone(p), p["name"], p["age"], p["sex"], p.get("language", "hi")),
+                (cid(), _phone(p), p["name"], p["age"], p["sex"], p.get("language", "hi")),
             ).lastrowid
         today = people.get("today", {})
         for phone in today.get("queued", []):
@@ -203,7 +224,7 @@ def _bookings(conn, by_phone: dict, ids: dict) -> None:
             """INSERT INTO booking (clinic_id, patient_id, starts_at, minutes, reason, kind,
                status, visit_id, created_by) VALUES (?,?,?,?,?,?,?,?, 'seed')""",
             (
-                C,
+                cid(),
                 pid,
                 local.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 minutes,

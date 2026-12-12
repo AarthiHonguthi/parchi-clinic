@@ -133,7 +133,13 @@ async function compounderHome() {
       ${statCard(st.given_today, "Done today", "checkCircle", "t-green")}
     </div>
     <div class="card"><div class="card-h"><h2>Recent patients</h2><a id="all">View all</a></div>${patientRows(people.slice(0, 5))}</div>
+    <div class="card" id="hosp-info"></div>
   </div>`;
+  api("GET", "/api/auth/hospital").then((h) => {
+    $("#hosp-info").innerHTML = `<div class="card-h"><h2>${esc(h.name)}</h2><span class="badge blue">${esc(h.id)}</span></div>
+      <p class="muted" style="margin:0">New staff join with Hospital ID <b>${esc(h.id)}</b> and join code <b>${esc(h.join_code)}</b>.
+      Other hospitals refer patients to you with the Hospital ID.</p>`;
+  }).catch(() => {});
   $("#h-reg").onclick = () => go("register");
   $("#all").onclick = () => go("patients");
 }
@@ -216,8 +222,8 @@ function chooseDoctor(p) {
     <span class="t"><b>${esc(d.name)}</b><span class="muted">${esc(d.specialization || "Doctor")}</span></span></button>`;
   const send = async () => {
     try {
-      await api("POST", `/api/patients/${p.id}/queue`, { doctor_id: chosen.id, reason: $("#c-problem").value || null });
-      toast(`Sent to ${chosen.name}'s queue`);
+      const v = await api("POST", `/api/patients/${p.id}/queue`, { doctor_id: chosen.id, reason: $("#c-problem").value || null });
+      toast(`Token ${v.token} with ${chosen.name}. Appointment slip sent to ${v.slip === "whatsapp" ? "WhatsApp" : "the patient's phone"}.`, 4000);
       go("register");
     } catch (e) { toast(e.message); }
   };
@@ -371,7 +377,7 @@ async function followupsPage() {
 
 // Referrals (compounder)
 async function referralsPage() {
-  const refs = await api("GET", "/api/referrals");
+  const [refs, incoming] = await Promise.all([api("GET", "/api/referrals"), api("GET", "/api/referrals/incoming")]);
   const waiting = refs.filter((r) => r.status === "needs_consent");
   counts({ referrals: waiting.length });
   const head = (r) => `<div class="row" style="flex-wrap:nowrap">${avatar(r.name || r.phone, "sm")}<div class="t" style="min-width:0"><b>${esc(r.name || r.phone)}</b>
@@ -389,6 +395,12 @@ async function referralsPage() {
         ? `<a class="btn sm ghost" href="${esc(r.url)}" target="_blank" rel="noopener">Open</a>` : '<span class="badge">Declined</span>'}</div>
         ${r.status === "shared" ? `<div class="muted" style="margin-top:6px">Link sent on WhatsApp · expires ${onDate(r.expires_at)}</div>` : ""}</div>`).join("")
         || empty("send", "Nothing handed over yet.")}
+    </div>
+    <div class="card"><div class="card-h"><h2>Referred to us</h2><span class="badge blue">${incoming.length}</span></div>
+      ${incoming.map((r) => `<div class="fu-row"><div class="row" style="flex-wrap:nowrap">${avatar(r.name || r.phone, "sm")}<div class="t" style="min-width:0"><b>${esc(r.name || r.phone)}</b>
+        <div class="muted">From ${esc(r.from_name)} (${esc(r.from_code)}) · ${esc(r.reason)}</div><div class="muted">${esc(r.phone)}</div></div><span class="spacer"></span>
+        <a class="btn sm ghost" href="${esc(r.url)}" target="_blank" rel="noopener">Open summary</a></div></div>`).join("")
+        || empty("send", "No patients referred here yet. Other hospitals use your Hospital ID.")}
     </div>
   </div>`;
   const answer = (id, yes) => async () => {
@@ -502,7 +514,9 @@ function referCard(v) {
     ${done.map((r) => `<div class="item"><div class="t"><b>${esc(r.to_place)}</b><span class="muted">${esc(r.reason)}</span></div><span class="spacer"></span>
       ${r.status === "shared" ? '<span class="badge green">Shared</span>' : '<span class="badge yellow">Needs consent</span>'}</div>`).join("")}
     <div class="grid" style="gap:8px;margin-top:6px">
-      <input id="ref-place" placeholder="Where to, for example District Hospital">
+      <input id="ref-hosp" placeholder="Hospital ID on Parchi (optional), e.g. HSP-1002" autocapitalize="characters">
+      <div class="muted" id="ref-hosp-name" style="font-size:12.5px;margin-top:-4px"></div>
+      <input id="ref-place" placeholder="Or type where to, for example District Hospital">
       <input id="ref-reason" placeholder="Reason">
       <button class="btn sm ghost" id="ref-go">${icon("send")} Save referral</button>
     </div>
@@ -510,9 +524,21 @@ function referCard(v) {
 }
 
 function wireRefer(v) {
+  $("#ref-hosp").onchange = async () => {
+    const code = $("#ref-hosp").value.trim();
+    const out = $("#ref-hosp-name");
+    if (!code) { out.textContent = ""; $("#ref-place").disabled = false; return; }
+    try {
+      const h = await api("GET", `/api/auth/hospitals/lookup?code=${encodeURIComponent(code)}`);
+      out.innerHTML = `${icon("check")} ${esc(h.name)}${h.address ? " · " + esc(h.address) : ""}`;
+      $("#ref-place").value = h.name;
+      $("#ref-place").disabled = true;
+    } catch (e) { out.textContent = e.message; $("#ref-place").disabled = false; }
+  };
   $("#ref-go").onclick = async () => {
     try {
-      const r = await api("POST", "/api/referrals", { visit_id: v.id, to_place: $("#ref-place").value, reason: $("#ref-reason").value });
+      const r = await api("POST", "/api/referrals", { visit_id: v.id, to_place: $("#ref-place").value, reason: $("#ref-reason").value,
+        to_hospital: $("#ref-hosp").value || null });
       toast(`Referral to ${r.to_place} saved. The compounder asks the patient for consent.`);
       consultPage();
     } catch (e) { toast(e.message); }
@@ -1336,6 +1362,11 @@ addEventListener("hashchange", () => {
   } catch {
     location.replace("/login");
     return;
+  }
+  // Every page shows the signed-in person's own hospital.
+  if (S.me.hospital) {
+    S.health.clinic = { ...(S.health.clinic || {}), name: S.me.hospital.name };
+    $("#clinic-name").innerHTML = `${esc(S.me.hospital.name)}<span class="hosp-id">${esc(S.me.hospital.id)}</span>`;
   }
   // The role is the signed-in person's role, never the one in the address bar.
   const [, page] = location.hash.slice(1).split("/");

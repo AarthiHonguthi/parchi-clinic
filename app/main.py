@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import config, db, seed
+from app import db, seed
 from app.config import key_status
 from app.modules.auth.interfaces import require, set_demo_passwords, signed_in
 from app.modules.auth.router import router as auth
@@ -23,6 +23,7 @@ from app.modules.stock.router import router as pharmacy
 from app.modules.visits import interfaces as visits_api
 from app.modules.visits.router import router as visits
 from app.providers import voice
+from app.tenant import cid
 from app.worker import checkins, outbox
 
 WEB = Path(__file__).parent / "web"
@@ -134,7 +135,7 @@ def sample_visit(patient: str):
     with db.session() as conn:
         row = conn.execute(
             "SELECT id FROM patient WHERE lower(name) = lower(?) AND clinic_id = ?",
-            (patient, config.CLINIC_ID),
+            (patient, cid()),
         ).fetchone()
         if not row:
             raise HTTPException(404, "Patient not found")

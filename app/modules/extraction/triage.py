@@ -212,7 +212,12 @@ def _rules(problem: str, options: list[str]) -> list[str]:
         )
         if hits:
             scored.append((-hits, order, spec))
-    return [s for _, _, s in sorted(scored)][:3]
+    ranked = [s for _, _, s in sorted(scored)][:3]
+    # A child goes to the Pediatrician first, whatever the complaint (same rule the AI gets).
+    if "Pediatrician" in ranked:
+        ranked.remove("Pediatrician")
+        ranked.insert(0, "Pediatrician")
+    return ranked
 
 
 def _ai(problem: str, options: list[str]) -> list[str]:

@@ -6,10 +6,11 @@ from datetime import datetime, timedelta
 
 from app import config
 from app.db import transaction
+from app.modules.auth import interfaces as auth
 from app.modules.messaging import interfaces as messaging
 from app.modules.visits import interfaces as visits
+from app.tenant import cid
 
-C = config.CLINIC_ID
 LINK_DAYS = 7
 ASK = "Kya ye record doosre doctor ke saath share karein?"
 SHARED = (
@@ -57,7 +58,7 @@ def parse(text: str) -> tuple[str, str] | None:
 
 def _row(conn: sqlite3.Connection, referral_id: int) -> dict:
     row = conn.execute(
-        "SELECT * FROM referral WHERE id = ? AND clinic_id = ?", (referral_id, C)
+        "SELECT * FROM referral WHERE id = ? AND clinic_id = ?", (referral_id, cid())
     ).fetchone()
     if not row:
         raise ReferralError("referral not found", 404)
@@ -73,7 +74,7 @@ def _out(r: dict) -> dict:
 def build_summary(conn: sqlite3.Connection, patient_id: int, place: str, reason: str) -> dict:
     """Approved visits only. Patient-mentioned medicines stay in their own list, never as given."""
     p = visits.patient(conn, patient_id)
-    clinic = conn.execute("SELECT name, doctor_name, address FROM clinic WHERE id = ?", (C,))
+    clinic = conn.execute("SELECT name, doctor_name, address FROM clinic WHERE id = ?", (cid(),))
     clinic = dict(clinic.fetchone())
     history = visits.history(conn, patient_id, limit=5)
     mentioned: list[str] = []
@@ -125,7 +126,18 @@ def create(
     text: str | None,
     to_place: str | None,
     reason: str | None,
+    to_hospital: str | None = None,
 ) -> dict:
+    """A referral. With to_hospital (a Hospital ID on Parchi) the place is that hospital's own
+    name, and once the patient agrees the referral shows in that hospital's incoming list."""
+    to_clinic = None
+    if to_hospital and to_hospital.strip():
+        h = auth.hospital_by_code(conn, to_hospital)
+        if not h:
+            raise ReferralError("No hospital with that Hospital ID", 404)
+        if h["id"] == cid():
+            raise ReferralError("That is your own hospital", 422)
+        to_clinic, to_place = h["id"], f"{h['name']} ({h['code']})"
     if text and not (to_place and reason):
         heard = parse(text)
         if not heard:
@@ -148,13 +160,14 @@ def create(
         if open_row:
             rid = open_row["id"]
             conn.execute(
-                "UPDATE referral SET to_place = ?, reason = ? WHERE id = ?", (to_place, reason, rid)
+                "UPDATE referral SET to_place = ?, reason = ?, to_clinic_id = ? WHERE id = ?",
+                (to_place, reason, to_clinic, rid),
             )
         else:
             rid = conn.execute(
-                """INSERT INTO referral (clinic_id, patient_id, visit_id, to_place, reason)
-                   VALUES (?, ?, ?, ?, ?)""",
-                (C, v["patient_id"], visit_id, to_place, reason),
+                """INSERT INTO referral (clinic_id, patient_id, visit_id, to_place, reason,
+                   to_clinic_id) VALUES (?, ?, ?, ?, ?, ?)""",
+                (cid(), v["patient_id"], visit_id, to_place, reason, to_clinic),
             ).lastrowid
         visits.audit(
             conn, "doctor", "refer", f"referral:{rid}", after={"to": to_place, "reason": reason}
@@ -205,7 +218,7 @@ def all_referrals(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
         """SELECT r.*, p.name, p.phone FROM referral r JOIN patient p ON p.id = r.patient_id
            WHERE r.clinic_id = ? ORDER BY r.status != 'needs_consent', r.id DESC""",
-        (C,),
+        (cid(),),
     ).fetchall()
     return [_out(dict(r)) for r in rows]
 
@@ -226,3 +239,15 @@ def public(conn: sqlite3.Connection, token: str, now: datetime | None = None) ->
     if r["expires_at"] <= (now or config.now()).strftime("%Y-%m-%d %H:%M:%S"):
         raise ReferralError("This link has expired", 410)
     return r
+
+
+def incoming(conn: sqlite3.Connection) -> list[dict]:
+    """Referrals other hospitals sent here, once the patient agreed to share (status shared)."""
+    rows = conn.execute(
+        """SELECT r.id, r.reason, r.token, r.shared_at, r.expires_at, r.summary_json,
+                  p.name, p.phone, p.age, p.sex, c.name AS from_name, c.code AS from_code
+           FROM referral r JOIN patient p ON p.id = r.patient_id JOIN clinic c ON c.id = r.clinic_id
+           WHERE r.to_clinic_id = ? AND r.status = 'shared' ORDER BY r.shared_at DESC""",
+        (cid(),),
+    ).fetchall()
+    return [_out(dict(r)) for r in rows]

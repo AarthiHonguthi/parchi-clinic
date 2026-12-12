@@ -1,9 +1,11 @@
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from app import tenant
 from app.db import session
 from app.modules.auth.interfaces import require
 from app.modules.messaging import service
+from app.modules.visits import interfaces as visits
 
 router = APIRouter(prefix="/api/messages", tags=["messaging"])
 
@@ -27,11 +29,11 @@ def outbox_status(visit_id: int):
 
 @router.get("/{patient_id}")
 def thread(patient_id: int):
-    with session() as conn:
+    with session() as conn, tenant.use(visits.clinic_of_patient(conn, patient_id) or 0):
         return service.thread(conn, patient_id)
 
 
 @router.post("/{patient_id}/reply")
 def reply(patient_id: int, body: Reply):
-    with session() as conn:
+    with session() as conn, tenant.use(visits.clinic_of_patient(conn, patient_id) or 0):
         return service.reply(conn, patient_id, body.text)

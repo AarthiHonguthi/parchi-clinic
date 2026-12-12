@@ -140,3 +140,97 @@ def build(clinic: dict, v: dict) -> bytes:
         new_y="NEXT",
     )
     return bytes(pdf.output())
+
+
+def slip(s: dict) -> bytes:
+    """The appointment slip sent on WhatsApp when the front desk sends a patient to a doctor
+    (plan 0013). `s` holds only fields the front desk entered or the server worked out:
+    hospital, doctor, patient, token, times, problem, fee."""
+    pdf = FPDF(format="A5")
+    pdf.set_auto_page_break(auto=True, margin=12)
+    pdf.add_page()
+    pdf.set_margins(12, 12, 12)
+    w = 148 - 24
+
+    pdf.set_fill_color(*NAVY)
+    pdf.rect(0, 0, 148, 30, "F")
+    pdf.set_xy(12, 7)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 15)
+    pdf.cell(w, 8, _t(s["hospital"]), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 9)
+    pdf.cell(w, 5, _t(" - ".join(x for x in (s.get("address"), s.get("hospital_id")) if x)))
+
+    pdf.set_xy(12, 36)
+    pdf.set_text_color(*BLUE)
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(w, 6, "APPOINTMENT SLIP", new_x="LMARGIN", new_y="NEXT")
+
+    # Token in a big box on the right, patient on the left
+    top = pdf.get_y() + 2
+    pdf.set_draw_color(*LINE)
+    pdf.set_fill_color(231, 241, 250)
+    pdf.rect(148 - 12 - 36, top, 36, 26, "DF")
+    pdf.set_xy(148 - 12 - 36, top + 2)
+    pdf.set_text_color(*MUTED)
+    pdf.set_font("Helvetica", "", 8)
+    pdf.cell(36, 4, "TOKEN", align="C", new_x="LEFT", new_y="NEXT")
+    pdf.set_text_color(*NAVY)
+    pdf.set_font("Helvetica", "B", 24)
+    pdf.cell(36, 12, _t(s["token"]), align="C")
+
+    pdf.set_xy(12, top)
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.cell(w - 40, 7, _t(s["patient"]), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 9)
+    pdf.set_text_color(*MUTED)
+    who = ", ".join(str(x) for x in (s.get("age"), s.get("sex")) if x)
+    pdf.cell(
+        w - 40,
+        5,
+        _t(" - ".join(x for x in (who, s.get("phone")) if x)),
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    pdf.set_y(top + 30)
+
+    rows = [
+        ("Doctor", s["doctor"]),
+        ("Specialization", s.get("specialization")),
+        ("Date", s["date"]),
+        ("Registered at", s["registered_at"]),
+        ("Expected time", s["expected_at"]),
+        ("Patients ahead", str(s["ahead"])),
+        ("Problem", s.get("problem")),
+        ("Consultation fee", s["fee"]),
+    ]
+    for label, val in rows:
+        if not val:
+            continue
+        pdf.set_font("Helvetica", "B", 9.5)
+        pdf.set_text_color(*BLUE)
+        pdf.cell(36, 7, label)
+        pdf.set_font("Helvetica", "", 10)
+        pdf.set_text_color(*NAVY)
+        pdf.multi_cell(w - 36, 7, _t(val), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_draw_color(*LINE)
+        pdf.line(12, pdf.get_y(), 148 - 12, pdf.get_y())
+
+    pdf.ln(5)
+    pdf.set_font("Helvetica", "", 8.5)
+    pdf.set_text_color(*MUTED)
+    pdf.multi_cell(
+        w,
+        4.5,
+        _t(
+            "Please come 10 minutes before the expected time and show this slip at the front "
+            "desk. The time is an estimate; your token number decides your turn. "
+            "Fee is paid at the clinic."
+        ),
+        new_x="LMARGIN",
+        new_y="NEXT",
+    )
+    pdf.ln(2)
+    pdf.set_font("Helvetica", "I", 8)
+    pdf.cell(w, 5, _t(f"Sent by Parchi for {s['hospital']}"), align="C")
+    return bytes(pdf.output())

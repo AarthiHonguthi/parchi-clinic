@@ -13,8 +13,8 @@
   <div class="auth">
     <div class="auth-side">
       <a class="logo" href="/" style="padding:0"><span class="mark"><img src="/static/img/logo.svg" alt=""></span><div><b>Parchi Clinic</b><span id="clinic">Clinic dashboard</span></div></a>
-      <h1>Join your clinic.<br><span>One account per person.</span></h1>
-      <p>Create your account once. You get a staff ID, and you can sign in with it or with your phone number.</p>
+      <h1>Your hospital on Parchi.<br><span>One account per person.</span></h1>
+      <p>Register your hospital, or join it with its Hospital ID and join code. You get a staff ID, and you can sign in with it or with your phone number.</p>
       <ul class="auth-points">
         <li><b>Doctors</b> pick their specialization, so the front desk sends them the right patients.</li>
         <li><b>Compounders</b> register patients and send each one to the right doctor.</li>
@@ -24,12 +24,31 @@
     <form class="auth-card card" id="form" autocomplete="off">
       <h2>Create account</h2>
       <p class="muted" style="margin:4px 0 16px">Choose your role, then fill in your details.</p>
+      <label>Hospital</label>
+      <div class="seg" id="hmode">
+        <button type="button" data-mode="join" class="on">Join my hospital</button>
+        <button type="button" data-mode="new">Register a new hospital</button>
+      </div>
+      <div id="h-join">
+        <div class="grid" style="grid-template-columns:1fr 1fr;gap:10px">
+          <div><label for="hcode">Hospital ID</label><input id="hcode" placeholder="HSP-1001" autocapitalize="characters"></div>
+          <div><label for="hjoin">Join code</label><input id="hjoin" inputmode="numeric" maxlength="6" placeholder="6 digits"></div>
+        </div>
+        <p class="muted" style="margin:6px 0 0;font-size:12.5px">Ask your hospital's doctor or front desk for both. They see them on their dashboard.</p>
+      </div>
+      <div id="h-new" hidden>
+        <label for="hname">Hospital name</label><input id="hname" placeholder="e.g. Sunrise Hospital">
+        <label for="haddr">Address <span class="muted">(optional)</span></label><input id="haddr" placeholder="Area, town">
+      </div>
+      <label style="margin-top:14px">Your role</label>
       <div class="role-pick" id="roles"></div>
       <label for="name">Full name</label>
       <input id="name" placeholder="e.g. Dr. Meera Rao" required>
       <div id="spec-wrap" hidden>
         <label for="spec">Specialization</label>
         <select id="spec"><option value="">Choose your specialization</option></select>
+        <label for="fee">Consultation fee (₹)</label>
+        <input id="fee" inputmode="numeric" placeholder="e.g. 300">
       </div>
       <label for="phone">Mobile number</label>
       <input id="phone" inputmode="numeric" maxlength="14" placeholder="98765 43210" required>

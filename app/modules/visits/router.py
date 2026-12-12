@@ -3,7 +3,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.db import session
+from app import config
+from app.db import session, transaction
 from app.modules.auth import interfaces as auth
 from app.modules.auth.interfaces import require
 from app.modules.documents import interfaces as documents
@@ -146,9 +147,44 @@ def enqueue(patient_id: int, body: Enqueue | None = None):
             raise VisitError("Pick a doctor from the list", 422)
         v = service.enqueue(conn, pid, body.doctor_id, body.reason)
         followups.on_enqueue(conn, v)
-        return service.visit(conn, v["id"])
+        if body.doctor_id is not None:
+            if followups.tag(conn, v["id"]):
+                service.waive_fee(conn, v["id"])
+            _send_slip(conn, v["id"])
+        return service.visit(conn, v["id"]) | {"slip": _slip_status(v["id"])}
 
     return _run(run, patient_id)
+
+
+def _send_slip(conn, visit_id: int) -> None:
+    """The appointment slip PDF to the patient's WhatsApp, through the outbox (rule 9)."""
+    s = service.appointment(conn, visit_id)
+    lines = [
+        f"Hi {s['patient']}, your appointment at {s['hospital']} is confirmed.",
+        f"Doctor: {s['doctor']}" + (f" ({s['specialization']})" if s["specialization"] else ""),
+        f"Token: {s['token']} - expected around {s['expected_at']}",
+    ]
+    if s["fee"]:
+        lines.append(f"Fee: {s['fee']}")
+    link = documents.slip_pdf_link(visit_id)
+    with transaction(conn):
+        messaging.notify(
+            conn,
+            service.visit(conn, visit_id)["patient_id"],
+            visit_id,
+            "appointment",
+            "\n".join(lines),
+            {
+                "url": link,
+                "pdf_url": config.public_url(link),
+                "name": f"Appointment-{s['token']}.pdf",
+            },
+            f"appt-{visit_id}",
+        )
+
+
+def _slip_status(visit_id: int) -> str:
+    return "whatsapp" if config.key_status()["whatsapp"] else "in_app"
 
 
 @router.get("/queue")

@@ -5,8 +5,7 @@ from app import config
 from app.db import transaction
 from app.modules.messaging import interfaces as messaging
 from app.modules.visits import interfaces as visits
-
-C = config.CLINIC_ID
+from app.tenant import cid
 
 # Free follow-up is valid for this many days after the course ends (open question, default 7).
 WINDOW_DAYS = 7
@@ -43,7 +42,7 @@ def _day(ts: str) -> date:
 def _reminder(conn: sqlite3.Connection, reminder_id: int) -> dict:
     row = conn.execute(
         "SELECT * FROM reminder WHERE id = ? AND clinic_id = ? AND kind = 'checkin'",
-        (reminder_id, C),
+        (reminder_id, cid()),
     ).fetchone()
     if not row:
         raise FollowupError("check-in not found", 404)
@@ -71,7 +70,7 @@ def schedule_checkin(conn: sqlite3.Connection, visit: dict) -> int | None:
         rid = conn.execute(
             """INSERT INTO reminder (clinic_id, visit_id, due_at, slot, kind)
                VALUES (?, ?, ?, 'course_end', 'checkin')""",
-            (C, visit["id"], due),
+            (cid(), visit["id"], due),
         ).lastrowid
     return rid
 
@@ -97,7 +96,7 @@ def send_due(conn: sqlite3.Connection, now: datetime | None = None) -> int:
     rows = conn.execute(
         """SELECT * FROM reminder WHERE clinic_id = ? AND kind = 'checkin'
            AND status = 'pending' AND due_at <= ? ORDER BY due_at""",
-        (C, now_ts),
+        (cid(), now_ts),
     ).fetchall()
     for r in rows:
         with transaction(conn):
@@ -111,7 +110,7 @@ def close_unanswered(conn: sqlite3.Connection, now: datetime | None = None) -> i
     rows = conn.execute(
         """SELECT id, visit_id FROM reminder WHERE clinic_id = ? AND kind = 'checkin'
            AND status = 'sent' AND due_at <= ?""",
-        (C, cutoff),
+        (cid(), cutoff),
     ).fetchall()
     for r in rows:
         with transaction(conn):
@@ -140,7 +139,7 @@ def open_checkin(conn: sqlite3.Connection, patient_id: int) -> int | None:
     for r in conn.execute(
         """SELECT id, visit_id FROM reminder WHERE clinic_id = ? AND kind = 'checkin'
            AND status = 'sent' ORDER BY due_at DESC, id DESC""",
-        (C,),
+        (cid(),),
     ).fetchall():
         if visits.visit(conn, r["visit_id"])["patient_id"] == patient_id:
             return r["id"]
@@ -231,7 +230,7 @@ def board(conn: sqlite3.Connection, today: date | None = None) -> dict:
     needs, booked, upcoming = [], [], []
     for r in conn.execute(
         "SELECT * FROM reminder WHERE clinic_id = ? AND kind = 'checkin' ORDER BY due_at",
-        (C,),
+        (cid(),),
     ).fetchall():
         r = dict(r)
         appt = _appointment(conn, r["visit_id"])
@@ -274,12 +273,12 @@ def book(conn: sqlite3.Connection, visit_id: int, slot_date: str, session: str) 
         token = conn.execute(
             """SELECT COALESCE(MAX(token_no), 0) + 1 FROM appointment
                WHERE clinic_id = ? AND slot_date = ? AND session = ?""",
-            (C, day.isoformat(), session),
+            (cid(), day.isoformat(), session),
         ).fetchone()[0]
         aid = conn.execute(
             """INSERT INTO appointment (clinic_id, patient_id, visit_id, slot_date, session,
                token_no, fee_paise) VALUES (?, ?, ?, ?, ?, ?, 0)""",
-            (C, v["patient_id"], visit_id, day.isoformat(), session, token),
+            (cid(), v["patient_id"], visit_id, day.isoformat(), session, token),
         ).lastrowid
         visits.audit(conn, "compounder", "book_followup", f"appointment:{aid}")
         messaging.notify(

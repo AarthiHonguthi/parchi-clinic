@@ -19,8 +19,8 @@ import time
 from datetime import UTC, datetime, timedelta
 
 from app import config
+from app.tenant import cid
 
-C = config.CLINIC_ID
 COOKIE = "parchi_session"
 TTL_SECONDS = 12 * 60 * 60
 ROLES = ("compounder", "doctor", "pharmacist")
@@ -41,6 +41,7 @@ SPECIALIZATIONS = (
     "Dentist",
     "Diabetologist",
 )
+COLUMNS = ("id", "clinic_id", "name", "role", "login", "phone", "specialization", "fee_paise")
 DEMO_LOGINS = ("DR-001", "CMP-001", "PH-001")
 MIN_PASSWORD = 6
 MAX_TRIES = 5
@@ -112,9 +113,8 @@ def check_password(password: str, stored: str | None) -> bool:
 def set_demo_passwords(conn: sqlite3.Connection) -> None:
     """Give the seeded demo accounts the demo password, once (never overwrites a real one)."""
     rows = conn.execute(
-        "SELECT id FROM staff WHERE clinic_id = ? AND password_hash IS NULL "
-        "AND upper(login) IN (?, ?, ?)",
-        (C, *DEMO_LOGINS),
+        "SELECT id FROM staff WHERE password_hash IS NULL AND upper(login) IN (?, ?, ?)",
+        DEMO_LOGINS,
     ).fetchall()
     for r in rows:
         conn.execute(
@@ -125,27 +125,27 @@ def set_demo_passwords(conn: sqlite3.Connection) -> None:
 
 def staff_list(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
-        "SELECT id, name, role, login, phone, specialization FROM staff "
+        "SELECT id, clinic_id, name, role, login, phone, specialization, fee_paise FROM staff "
         "WHERE clinic_id = ? ORDER BY id",
-        (C,),
+        (cid(),),
     ).fetchall()
     return [dict(r) for r in rows]
 
 
 def staff_by_id(conn: sqlite3.Connection, staff_id: int) -> dict | None:
     row = conn.execute(
-        "SELECT id, name, role, login, phone, specialization FROM staff "
-        "WHERE id = ? AND clinic_id = ?",
-        (staff_id, C),
+        "SELECT id, clinic_id, name, role, login, phone, specialization, fee_paise FROM staff "
+        "WHERE id = ?",
+        (staff_id,),
     ).fetchone()
     return dict(row) if row else None
 
 
 def doctors(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
-        "SELECT id, name, login, specialization FROM staff "
+        "SELECT id, name, login, specialization, fee_paise FROM staff "
         "WHERE clinic_id = ? AND role = 'doctor' ORDER BY name",
-        (C,),
+        (cid(),),
     ).fetchall()
     return [dict(r) for r in rows]
 
@@ -162,8 +162,8 @@ def _clean_phone(phone: str | None) -> str:
 def _next_login(conn: sqlite3.Connection, role: str) -> str:
     prefix = ID_PREFIX[role]
     rows = conn.execute(
-        "SELECT login FROM staff WHERE clinic_id = ? AND upper(login) LIKE ?",
-        (C, prefix + "-%"),
+        "SELECT login FROM staff WHERE upper(login) LIKE ?",
+        (prefix + "-%",),
     ).fetchall()
     nums = [int(r["login"].split("-")[1]) for r in rows if r["login"].split("-")[1].isdigit()]
     return f"{prefix}-{max(nums, default=0) + 1:03d}"
@@ -176,7 +176,11 @@ def signup(
     phone: str,
     password: str,
     specialization: str | None = None,
-) -> dict:
+    fee_rupees: int | None = None,
+    hospital: dict | None = None,
+) -> tuple[dict, dict]:
+    """(staff, hospital). hospital = {"mode": "new", "name", "address"} creates one and makes
+    this person its first member; {"mode": "join", "code", "join_code"} joins one."""
     name = (name or "").strip()
     if role not in ROLES:
         raise AuthError("Choose your role", 400)
@@ -190,21 +194,78 @@ def signup(
     if role == "doctor":
         if specialization not in SPECIALIZATIONS:
             raise AuthError("Choose your specialization", 400)
+        if fee_rupees is None or not 0 <= fee_rupees <= 100000:
+            raise AuthError("Enter your consultation fee in rupees", 400)
     else:
-        specialization = None
-    if conn.execute("SELECT 1 FROM staff WHERE clinic_id = ? AND phone = ?", (C, phone)).fetchone():
+        specialization, fee_rupees = None, None
+    if conn.execute("SELECT 1 FROM staff WHERE phone = ?", (phone,)).fetchone():
         raise AuthError("An account with this phone number already exists. Sign in.", 409)
+    h = _hospital_for_signup(conn, hospital or {}, name, phone)
     login_id = _next_login(conn, role)
     sid = conn.execute(
-        "INSERT INTO staff (clinic_id, name, role, login, phone, specialization, password_hash) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (C, name, role, login_id, phone, specialization, hash_password(password)),
+        "INSERT INTO staff (clinic_id, name, role, login, phone, specialization, fee_paise, "
+        "password_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            h["id"],
+            name,
+            role,
+            login_id,
+            phone,
+            specialization,
+            None if fee_rupees is None else fee_rupees * 100,
+            hash_password(password),
+        ),
     ).lastrowid
     conn.execute(
         "INSERT INTO audit (clinic_id, actor, action, entity) VALUES (?, ?, 'signup', ?)",
-        (C, name, f"staff:{sid}"),
+        (h["id"], name, f"staff:{sid}"),
     )
-    return staff_by_id(conn, sid)
+    return staff_by_id(conn, sid), h
+
+
+def _hospital_for_signup(conn: sqlite3.Connection, h: dict, name: str, phone: str) -> dict:
+    if h.get("mode") == "new":
+        hname = (h.get("name") or "").strip()
+        if len(hname) < 3:
+            raise AuthError("Enter the hospital name", 400)
+        hid = conn.execute(
+            "INSERT INTO clinic (name, doctor_name, address, phone, join_code, created_at) "
+            "VALUES (?, ?, ?, ?, ?, datetime('now'))",
+            (
+                hname,
+                name,
+                (h.get("address") or "").strip(),
+                phone,
+                f"{secrets.randbelow(10**6):06d}",
+            ),
+        ).lastrowid
+        conn.execute("UPDATE clinic SET code = ? WHERE id = ?", (f"HSP-{1000 + hid}", hid))
+        out = hospital(conn, hid)
+        out["created"] = True
+        return out
+    if h.get("mode") == "join":
+        row = hospital_by_code(conn, h.get("code") or "")
+        if not row:
+            raise AuthError("No hospital with that Hospital ID", 404)
+        if not hmac.compare_digest(str(row["join_code"] or ""), (h.get("join_code") or "").strip()):
+            raise AuthError("Wrong join code. Ask your hospital for it.", 403)
+        return row
+    raise AuthError("Create a new hospital or join one with its Hospital ID", 400)
+
+
+def hospital(conn: sqlite3.Connection, clinic_id: int) -> dict | None:
+    row = conn.execute(
+        "SELECT id, code, name, address, phone, join_code FROM clinic WHERE id = ?", (clinic_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def hospital_by_code(conn: sqlite3.Connection, code: str) -> dict | None:
+    code = code.strip().upper()
+    if code.isdigit():
+        code = f"HSP-{code}"
+    row = conn.execute("SELECT id FROM clinic WHERE upper(code) = ?", (code,)).fetchone()
+    return hospital(conn, row["id"]) if row else None
 
 
 def _now() -> datetime:
@@ -220,10 +281,10 @@ def login(conn: sqlite3.Connection, role: str, login_id: str, password: str) -> 
         raise AuthError("Enter your staff ID and password", 400)
     phone = _clean_phone(login_id)
     row = conn.execute(
-        "SELECT id, name, role, login, phone, specialization, password_hash, failed_logins, "
-        "locked_until FROM staff "
-        "WHERE clinic_id = ? AND (upper(login) = ? OR (phone IS NOT NULL AND phone = ?))",
-        (C, login_id, phone if len(phone) == 10 else None),
+        "SELECT id, clinic_id, name, role, login, phone, specialization, fee_paise, "
+        "password_hash, failed_logins, locked_until FROM staff "
+        "WHERE upper(login) = ? OR (phone IS NOT NULL AND phone = ?)",
+        (login_id, phone if len(phone) == 10 else None),
     ).fetchone()
     if not row:
         raise AuthError("No staff member with that ID or phone", 401)
@@ -246,9 +307,9 @@ def login(conn: sqlite3.Connection, role: str, login_id: str, password: str) -> 
     conn.execute(
         "UPDATE staff SET failed_logins = 0, locked_until = NULL WHERE id = ?", (row["id"],)
     )
-    staff = {k: row[k] for k in ("id", "name", "role", "login", "phone", "specialization")}
+    staff = {k: row[k] for k in COLUMNS}
     conn.execute(
         "INSERT INTO audit (clinic_id, actor, action, entity) VALUES (?, ?, 'login', ?)",
-        (C, staff["name"], f"staff:{staff['id']}"),
+        (staff["clinic_id"], staff["name"], f"staff:{staff['id']}"),
     )
     return staff

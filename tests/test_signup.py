@@ -5,6 +5,8 @@ import pytest
 
 from app.modules.extraction import triage
 
+JOIN_DEMO = {"mode": "join", "code": "HSP-1001", "join_code": "246810"}
+
 
 def signup(c, **kw):
     body = {
@@ -13,6 +15,8 @@ def signup(c, **kw):
         "phone": "9000000001",
         "password": "secret12",
         "specialization": "Dermatologist",
+        "fee_rupees": 300,
+        "hospital": JOIN_DEMO,
     } | kw
     return c.post("/api/auth/signup", json=body)
 
@@ -25,12 +29,9 @@ def test_doctor_signs_up_gets_next_id_and_is_signed_in(anon):
     r = signup(anon)
     assert r.status_code == 200, r.text
     me = r.json()
-    assert me == {
-        "name": "Dr. Meera Rao",
-        "role": "doctor",
-        "staff_id": "DR-002",
-        "specialization": "Dermatologist",
-    }
+    assert me["staff_id"] == "DR-002" and me["specialization"] == "Dermatologist"
+    assert me["fee_rupees"] == 300
+    assert me["hospital"]["id"] == "HSP-1001" and me["hospital"]["created"] is False
     assert anon.get("/api/auth/me").json()["staff_id"] == "DR-002"
     anon.post("/api/auth/logout")
     assert login(anon, "doctor", "DR-002", "secret12").status_code == 200
@@ -85,6 +86,7 @@ def test_password_is_stored_hashed(anon):
     [
         ("skin rash and itching on arms", "Dermatologist"),
         ("bacche ko bukhar hai", "Pediatrician"),
+        ("bacchi ko 2 din se bukhar aur khansi", "Pediatrician"),
         ("kaan me dard", "ENT Specialist"),
         ("knee pain since a month", "Orthopedic"),
         ("pregnant, 3rd month checkup", "Gynecologist"),

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse, Response
 
+from app import tenant
 from app.db import session
 from app.modules.auth.interfaces import require
 from app.modules.documents import pdf, service
@@ -29,7 +30,7 @@ def parchi_for_patient(token: str):
     visit_id = service.check_token(token)
     if visit_id is None:
         raise HTTPException(status_code=404, detail="This link has expired or is not valid")
-    with session() as conn:
+    with session() as conn, tenant.use(visits.clinic_of_visit(conn, visit_id) or 0):
         v = visits.visit(conn, visit_id)
         if v["state"] not in ("approved", "given"):
             raise HTTPException(status_code=404, detail="This link has expired or is not valid")
@@ -42,7 +43,7 @@ def parchi_pdf(token: str):
     visit_id = service.check_token(token)
     if visit_id is None:
         raise HTTPException(status_code=404, detail="This link has expired or is not valid")
-    with session() as conn:
+    with session() as conn, tenant.use(visits.clinic_of_visit(conn, visit_id) or 0):
         v = visits.visit(conn, visit_id)
         if v["state"] not in ("approved", "given"):
             raise HTTPException(status_code=404, detail="This link has expired or is not valid")
@@ -51,4 +52,22 @@ def parchi_pdf(token: str):
         body,
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="Parchi-{visit_id}.pdf"'},
+    )
+
+
+@router.get("/a/{token}/slip.pdf")
+def slip_pdf(token: str):
+    """The patient's appointment slip. Signed, expiring, its own link kind."""
+    visit_id = service.check_token(token, "slip")
+    if visit_id is None:
+        raise HTTPException(status_code=404, detail="This link has expired or is not valid")
+    with session() as conn, tenant.use(visits.clinic_of_visit(conn, visit_id) or 0):
+        try:
+            fields = visits.appointment(conn, visit_id)
+        except visits.VisitError as exc:
+            raise HTTPException(status_code=404, detail="This link is not valid") from exc
+    return Response(
+        pdf.slip(fields),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'inline; filename="Appointment-{fields["token"]}.pdf"'},
     )
