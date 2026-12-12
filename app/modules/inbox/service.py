@@ -130,6 +130,7 @@ def _for_patient(conn: sqlite3.Connection, m: whatsapp.Inbound, p: dict) -> str:
             outcome = "voice" if voice else "reply"
     else:
         outcome = "ignored"
+    messaging.requeue_reengagement(conn, pid)
     _mark(conn, m, pid)
     return outcome
 
