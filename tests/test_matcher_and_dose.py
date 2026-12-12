@@ -92,6 +92,9 @@ def test_quantity():
         ("nau aath saat chhe paanch zero zero zero zero do", "9876500002"),
         ("98765 00002", "9876500002"),
         ("+91 98765 00002", "9876500002"),
+        ("09876500002", "9876500002"),
+        ("098765-00002", "9876500002"),
+        ("01234567890", None),
         ("nau aath double zero", None),
     ],
 )

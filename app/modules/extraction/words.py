@@ -130,6 +130,8 @@ def spoken_phone(text: str) -> str | None:
         digits = digits[:i] + (nxt * 2 if nxt else "") + digits[i + 2 :]
     if digits.startswith("91") and len(digits) == 12:
         digits = digits[2:]
+    elif digits.startswith("0") and len(digits) == 11:  # trunk prefix: 0 98765 00002
+        digits = digits[1:]
     return digits if len(digits) == 10 and digits[0] in "6789" else None
 
 
