@@ -111,7 +111,7 @@ async function loadHealth() {
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 /* The visit's spoken language. Telugu and Kannada are translated to English on the server. */
-const LANGS = { hi: "Hindi + English", te: "Telugu + English", kn: "Kannada + English", en: "English" };
+const LANGS = { hi: "Hindi + English", te: "Telugu + English", en: "English" };
 const BROWSER_LANG = { hi: "hi-IN", te: "te-IN", kn: "kn-IN", en: "en-IN" };
 function speechLang() {
   try { const l = localStorage.getItem("parchi.lang"); return LANGS[l] ? l : "hi"; } catch { return "hi"; }
