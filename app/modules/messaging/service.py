@@ -238,3 +238,33 @@ def delivery_failed(conn: sqlite3.Connection, wa_message_id: str, error: str) ->
         (json.dumps(payload, ensure_ascii=False), row["id"]),
     )
     return True
+
+
+REENGAGEMENT_MARKS = ("131047", "24-hour window")
+
+
+def requeue_reengagement(conn: sqlite3.Connection, patient_id: int) -> int:
+    """The patient just wrote to the clinic number, so WhatsApp's 24-hour window is open.
+    Failed messages that were refused only because it was closed go back to the queue.
+    Steps already sent are recorded in the payload, so they are not sent twice."""
+    phone = conn.execute("SELECT phone FROM patient WHERE id = ?", (patient_id,)).fetchone()
+    if not phone:
+        return 0
+    rows = conn.execute(
+        "SELECT id, payload FROM outbox WHERE clinic_id = ? AND to_phone = ? AND status = 'failed'",
+        (cid(), phone["phone"]),
+    ).fetchall()
+    n = 0
+    for row in rows:
+        payload = json.loads(row["payload"])
+        error = str(payload.get("error") or "")
+        if not any(mark in error for mark in REENGAGEMENT_MARKS):
+            continue
+        payload.pop("error", None)
+        conn.execute(
+            """UPDATE outbox SET status = 'pending', tries = 0, next_try_at = datetime('now'),
+               payload = ? WHERE id = ?""",
+            (json.dumps(payload, ensure_ascii=False), row["id"]),
+        )
+        n += 1
+    return n
