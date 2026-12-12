@@ -136,3 +136,10 @@ comparison on real clinic recordings before the demo.
 - `codemix` mode keeps brand names and digits in English inside Devanagari Hindi; `translit`
   spells numbers out ("six hundred and fifty"), which the matcher handles worse.
 - REST takes at most 30 s and refuses (400) rather than truncating.
+
+## 2026-12-12: an on* handler that returns false cancels the event
+
+- `el.onkeydown = (e) => e.key === "Enter" && go()` returns `false` for every other key, and a
+  false return from an `on*` property handler is preventDefault: no digit could be typed in the
+  phone box. Automated typing that inserts text directly (not key presses) hid it. Key handlers
+  use block bodies; tests/test_js_handlers.py checks.

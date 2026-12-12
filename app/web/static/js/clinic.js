@@ -173,7 +173,8 @@ async function registerPage() {
       registered(r);
     } catch (e) { toast(e.message); }
   };
-  $("#c-phone").onkeydown = (e) => e.key === "Enter" && $("#c-go").click();
+  // A block body: an on* handler that returns false cancels the key, so no digit could be typed.
+  $("#c-phone").onkeydown = (e) => { if (e.key === "Enter") $("#c-go").click(); };
 }
 
 // The consent question in the patient's own language, with a reading aid for the front desk.
