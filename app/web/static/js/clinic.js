@@ -1052,7 +1052,7 @@ async function shelfMedicineId(opt) {
 
 /* Type-to-search over the shelf: spelling-tolerant, arrow keys, Enter, Esc. The last option adds a
    medicine the shelf does not have yet. */
-function medicineSearch(input, menu, onPick, { openOnFocus = false, onCancel = null } = {}) {
+function medicineSearch(input, menu, onPick, { openOnFocus = false, onCancel = null, showPrice = false, onlyShelf = false } = {}) {
   let options = [];
   let at = 0;
   const close = () => { menu.hidden = true; };
@@ -1060,8 +1060,8 @@ function medicineSearch(input, menu, onPick, { openOnFocus = false, onCancel = n
     const q = input.value.trim();
     const found = shelfSuggest(q);
     const exact = found.some((m) => m.brand.toLowerCase() === q.toLowerCase());
-    options = found.map((m) => ({ id: m.id, name: m.brand, note: `${m.stock} in stock` }));
-    if (q.length >= 2 && !exact) options.push({ id: null, name: q, note: "not on the shelf: add it with 0 stock, to be ordered" });
+    options = found.map((m) => ({ id: m.id, name: m.brand, note: `${m.stock} in stock${showPrice ? ` · ${rupees(m.price_paise)}` : ""}` }));
+    if (q.length >= 2 && !exact && !onlyShelf) options.push({ id: null, name: q, note: "not on the shelf: add it with 0 stock, to be ordered" });
     at = Math.min(at, Math.max(options.length - 1, 0));
     menu.innerHTML = options.map((o, k) => `<button type="button" class="combo-opt ${k === at ? "on" : ""} ${o.id ? "" : "add"}" data-k="${k}">
       <b>${o.id ? "" : "+ Add "}${esc(o.name)}</b><span>${esc(o.note)}</span></button>`).join("")
@@ -1160,19 +1160,53 @@ async function pharmacistHome() {
 }
 
 async function packingPage(result) {
+  if (!S.shelf.length) S.shelf = await api("GET", "/api/shelf");
   const packing = await api("GET", "/api/pharmacy/packing");
   counts({ packing: packing.length });
   view().innerHTML = `${result || ""}<div class="grid" style="gap:18px">${packing.length ? packing.map(packCard).join("") : `<div class="card">${empty("package", "No approved prescriptions waiting.")}</div>`}</div>`;
   $$("[data-ready]").forEach((b) => (b.onclick = () => give(Number(b.dataset.ready))));
+  const extra = async (fn) => { try { await fn(); packingPage(); } catch (e) { toast(e.message); } };
+  $$("[data-xtoggle]").forEach((b) => (b.onclick = () => {
+    const box = $(`[data-xbox="${b.dataset.xtoggle}"]`);
+    box.hidden = !box.hidden;
+    if (!box.hidden) $("input", box).focus();
+  }));
+  $$("[data-xbox]").forEach((box) => {
+    const vid = Number(box.dataset.xbox);
+    medicineSearch($("input", box), $(".combo-menu", box), (opt) => {
+      if (opt.id) extra(() => api("POST", `/api/pharmacy/${vid}/extras`, { medicine_id: opt.id, qty: 1 }));
+    }, { openOnFocus: true, showPrice: true, onlyShelf: true });
+  });
+  $$("[data-xqty]").forEach((b) => (b.onclick = () => {
+    const q = Number(b.dataset.q) + Number(b.dataset.xqty);
+    if (q < 1) return extra(() => api("DELETE", `/api/pharmacy/extras/${b.dataset.x}`));
+    extra(() => api("POST", `/api/pharmacy/${b.dataset.v}/extras`, { medicine_id: Number(b.dataset.m), qty: q }));
+  }));
+  $$("[data-xdel]").forEach((b) => (b.onclick = () => extra(() => api("DELETE", `/api/pharmacy/extras/${b.dataset.xdel}`))));
 }
 
 function packCard(v) {
+  const given = (qty, stock) => Math.min(qty || 0, stock ?? qty ?? 0);
+  const total = v.items.reduce((t, i) => t + given(i.qty, i.in_stock) * (i.price_paise || 0), 0)
+    + v.extras.reduce((t, x) => t + given(x.qty, x.in_stock) * x.price_paise, 0);
+  const price = (unit, qty, stock) => (unit ? `<span class="muted">${rupees(unit)} × ${given(qty, stock)} = </span><b>${rupees(unit * given(qty, stock))}</b>` : "");
+  const low = (x) => (x.in_stock < x.qty ? `<div style="color:var(--red-strong);font-weight:600;font-size:13px">Only ${x.in_stock} in stock: give these, the rest stays pending</div>` : "");
   return `<div class="card"><div class="card-h">${avatar(v.patient.name)}<div><h2>${esc(v.patient.name || v.patient.phone)}</h2><span class="muted">${esc(v.patient.phone)} · approved ${when(v.approved_at)}</span></div>
       <span class="badge green" style="margin-left:auto">Approved by doctor</span></div>
     ${v.items.map((i) => `<div class="item"><span class="packet">${i.packet_no}</span>${medPhoto(i)}
       <div class="t"><b>${esc(i.brand)} <span class="muted">× ${i.qty}</span></b><span class="muted">${esc(i.dose)} · ${esc(i.timing || "")} · ${i.days} days · batch ${esc(i.from_batch || "–")}</span>
-      ${i.in_stock < i.qty ? `<div style="color:var(--red-strong);font-weight:600;font-size:13px">Only ${i.in_stock} in stock: give these, the rest stays pending</div>` : ""}</div></div>`).join("")}
-    <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn lg" data-ready="${v.id}">${icon("check")} Ready</button></div></div>`;
+      ${low(i)}</div><span class="spacer"></span><div style="text-align:right">${price(i.price_paise, i.qty, i.in_stock)}</div></div>`).join("")}
+    ${v.extras.map((x) => `<div class="item"><span class="packet" style="background:#e8efff;color:#2563eb">+</span>
+      <div class="t"><b>${esc(x.brand)} <span class="badge">extra</span></b><span class="muted">batch ${esc(x.from_batch || "–")} · ${x.in_stock} in stock</span>${low(x)}</div>
+      <span class="spacer"></span>
+      <div class="row" style="flex-wrap:nowrap;gap:6px"><button class="btn sm ghost" data-xqty="-1" data-q="${x.qty}" data-x="${x.id}" title="Less">−</button><b>${x.qty}</b>
+        <button class="btn sm ghost" data-xqty="1" data-q="${x.qty}" data-v="${v.id}" data-m="${x.medicine_id}" title="More">+</button></div>
+      <div style="text-align:right;min-width:130px">${price(x.price_paise, x.qty, x.in_stock)}</div>
+      <button class="btn sm ghost" data-xdel="${x.id}" title="Remove">×</button></div>`).join("")}
+    <div class="row" style="margin-top:12px;flex-wrap:nowrap">
+      <button class="btn sm ghost" data-xtoggle="${v.id}" title="Customer wants something more">${icon("plus")} Add medicine</button>
+      <div class="combo add-combo" data-xbox="${v.id}" hidden><span class="combo-ic">${icon("pill")}</span><input placeholder="Type a medicine or syrup name" autocomplete="off"><div class="combo-menu" hidden></div></div></div>
+    <div class="row" style="margin-top:14px"><b>Total ${rupees(total)}</b><span class="spacer"></span><button class="btn lg" data-ready="${v.id}">${icon("check")} Ready</button></div></div>`;
 }
 
 async function give(visitId) {
@@ -1183,7 +1217,7 @@ async function give(visitId) {
     const r = await api("POST", `/api/pharmacy/${visitId}/give`, { request_id: rid });
     const bill = `<div class="card" style="margin-bottom:18px"><div class="card-h"><span class="ic t-green" style="width:36px;height:36px;border-radius:10px;display:grid;place-items:center">${icon("check")}</span><h2>Stock updated · bill ready</h2></div>
       <table><tr><th>#</th><th>Medicine</th><th class="num">Qty</th><th>Batch</th><th class="num">Amount</th></tr>
-      ${r.bill.lines.map((l) => `<tr class="billrow"><td>${l.packet_no}</td><td>${esc(l.brand)} ${l.pending ? `<span class="badge yellow">${l.pending} pending</span>` : ""}</td><td class="num">${l.qty}</td>
+      ${r.bill.lines.map((l) => `<tr class="billrow"><td>${l.packet_no ?? "+"}</td><td>${esc(l.brand)} ${l.pending ? `<span class="badge yellow">${l.pending} pending</span>` : ""}</td><td class="num">${l.qty}</td>
         <td class="muted">${l.batches.map((b) => esc(b.batch_no)).join(", ")}</td><td class="num">${rupees(l.amount_paise)}</td></tr>`).join("")}
       <tr class="tot"><td colspan="4">Total</td><td class="num">${rupees(r.bill.total_paise)}</td></tr></table>
       ${r.low_stock.length ? `<p style="color:var(--red-strong);font-weight:600;margin:12px 0 0">${icon("alert")} Low stock: ${r.low_stock.map((m) => `${esc(m.brand)} (${m.stock} left)`).join(", ")}</p>` : ""}

@@ -30,6 +30,98 @@ def command(text: str) -> dict:
     return {"action": None, "message": "Didn't catch that. Say it again."}
 
 
+def _take(conn: sqlite3.Connection, medicine_id: int | None, want: int, visit_id: int):
+    """Take up to `want` units from the batches, oldest expiry first. Expired batches are
+    skipped, never handed over. Returns (units taken, the batches they came from)."""
+    got = 0
+    picks = []
+    for b in shelf.batches(conn, medicine_id):
+        if got >= want:
+            break
+        if b["expired"] or b["qty"] <= 0:
+            continue
+        take = min(b["qty"], want - got)
+        conn.execute(
+            """INSERT INTO stock_movement (clinic_id, batch_id, delta, reason, visit_id)
+               VALUES (?, ?, ?, 'given', ?)""",
+            (cid(), b["id"], -take, visit_id),
+        )
+        picks.append({"batch_no": b["batch_no"], "expiry": b["expiry"], "qty": take})
+        got += take
+    return got, picks
+
+
+def extras(conn: sqlite3.Connection, visit_id: int) -> list[dict]:
+    """What the pharmacist added on top of the prescription, with price and stock."""
+    rows = conn.execute(
+        "SELECT id, medicine_id, qty FROM pack_extra WHERE clinic_id = ? AND visit_id = ?"
+        " ORDER BY id",
+        (cid(), visit_id),
+    ).fetchall()
+    out = []
+    for r in rows:
+        m = shelf.medicine(conn, r["medicine_id"])
+        usable = [
+            b for b in shelf.batches(conn, r["medicine_id"]) if not b["expired"] and b["qty"] > 0
+        ]
+        out.append(
+            {
+                "id": r["id"],
+                "medicine_id": r["medicine_id"],
+                "brand": m["brand"],
+                "form": m["form"],
+                "qty": r["qty"],
+                "price_paise": m["price_paise"],
+                "in_stock": sum(b["qty"] for b in usable),
+                "from_batch": usable[0]["batch_no"] if usable else None,
+            }
+        )
+    return out
+
+
+def add_extra(conn: sqlite3.Connection, visit_id: int, medicine_id: int, qty: int) -> list[dict]:
+    """Add a medicine to an approved order, or set its quantity if it is already there."""
+    if not 1 <= qty <= 999:
+        raise StockError("Quantity must be between 1 and 999")
+    with transaction(conn):
+        v = visits.visit(conn, visit_id)
+        if v["state"] != "approved":
+            raise StockError(
+                "Extras can only be added while the order is waiting to be packed", 409
+            )
+        m = shelf.medicine(conn, medicine_id)
+        if not m:
+            raise StockError("That medicine is not on this shelf", 404)
+        conn.execute(
+            """INSERT INTO pack_extra (clinic_id, visit_id, medicine_id, qty) VALUES (?,?,?,?)
+               ON CONFLICT (visit_id, medicine_id) DO UPDATE SET qty = excluded.qty""",
+            (cid(), visit_id, medicine_id, qty),
+        )
+        visits.audit(
+            conn,
+            "pharmacist",
+            "add_extra",
+            f"visit:{visit_id}",
+            after={"medicine": m["brand"], "qty": qty},
+        )
+    return extras(conn, visit_id)
+
+
+def remove_extra(conn: sqlite3.Connection, extra_id: int) -> None:
+    row = conn.execute(
+        "SELECT visit_id, medicine_id FROM pack_extra WHERE id = ? AND clinic_id = ?",
+        (extra_id, cid()),
+    ).fetchone()
+    if not row:
+        raise StockError("No such extra", 404)
+    with transaction(conn):
+        v = visits.visit(conn, row["visit_id"])
+        if v["state"] != "approved":
+            raise StockError("This order is already packed", 409)
+        conn.execute("DELETE FROM pack_extra WHERE id = ?", (extra_id,))
+        visits.audit(conn, "pharmacist", "remove_extra", f"visit:{row['visit_id']}")
+
+
 def _existing_bill(conn: sqlite3.Connection, request_id: str) -> dict | None:
     row = conn.execute("SELECT * FROM bill WHERE request_id = ?", (request_id,)).fetchone()
     return _bill(row) if row else None
@@ -58,22 +150,7 @@ def give(conn: sqlite3.Connection, visit_id: int, request_id: str) -> dict:
         lines, given, total = [], {}, 0
         for it in v["items"]:
             want = it["qty"] or 0
-            got = 0
-            picks = []
-            # Batches come oldest expiry first; expired ones are skipped, never handed over.
-            for b in shelf.batches(conn, it["medicine_id"]):
-                if got >= want:
-                    break
-                if b["expired"] or b["qty"] <= 0:
-                    continue
-                take = min(b["qty"], want - got)
-                conn.execute(
-                    """INSERT INTO stock_movement (clinic_id, batch_id, delta, reason, visit_id)
-                       VALUES (?, ?, ?, 'given', ?)""",
-                    (cid(), b["id"], -take, visit_id),
-                )
-                picks.append({"batch_no": b["batch_no"], "expiry": b["expiry"], "qty": take})
-                got += take
+            got, picks = _take(conn, it["medicine_id"], want, visit_id)
             price = it["price_paise"] or 0  # a row with no shelf match has no price
             amount = got * price
             total += amount
@@ -87,6 +164,22 @@ def give(conn: sqlite3.Connection, visit_id: int, request_id: str) -> dict:
                     "price_paise": price,
                     "amount_paise": amount,
                     "batches": picks,
+                }
+            )
+        for ex in extras(conn, visit_id):
+            got, picks = _take(conn, ex["medicine_id"], ex["qty"], visit_id)
+            amount = got * ex["price_paise"]
+            total += amount
+            lines.append(
+                {
+                    "packet_no": None,
+                    "brand": ex["brand"],
+                    "qty": got,
+                    "pending": ex["qty"] - got,
+                    "price_paise": ex["price_paise"],
+                    "amount_paise": amount,
+                    "batches": picks,
+                    "extra": True,
                 }
             )
         bill_id = conn.execute(
@@ -149,5 +242,6 @@ def packing_list(conn: sqlite3.Connection) -> list[dict]:
             ]
             it["from_batch"] = usable[0]["batch_no"] if usable else None
             it["in_stock"] = sum(b["qty"] for b in usable)
+        v["extras"] = extras(conn, v["id"])
         out.append(v)
     return out

@@ -13,6 +13,11 @@ class Give(BaseModel):
     request_id: str
 
 
+class Extra(BaseModel):
+    medicine_id: int
+    qty: int = 1
+
+
 class Command(BaseModel):
     text: str
 
@@ -30,6 +35,25 @@ def give(visit_id: int, body: Give):
             return service.give(conn, visit_id, body.request_id)
         except (service.StockError, VisitError) as exc:
             raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@router.post("/{visit_id}/extras", dependencies=[Depends(require("pharmacist"))])
+def add_extra(visit_id: int, body: Extra):
+    with session() as conn:
+        try:
+            return service.add_extra(conn, visit_id, body.medicine_id, body.qty)
+        except (service.StockError, VisitError) as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@router.delete("/extras/{extra_id}", dependencies=[Depends(require("pharmacist"))])
+def remove_extra(extra_id: int):
+    with session() as conn:
+        try:
+            service.remove_extra(conn, extra_id)
+        except (service.StockError, VisitError) as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    return {"ok": True}
 
 
 @router.get("/summary", dependencies=[Depends(require("pharmacist"))])
