@@ -28,7 +28,7 @@ def visit_with(client, lines, phone="9876500011"):
 
 def test_seeded_clinic(client):
     shelf = client.get("/api/shelf").json()
-    assert len(shelf) == 14  # 12 demo medicines + aspirin and Alex syrup from the Telugu visit
+    assert len(shelf) == 40  # 14 demo medicines + 26 common clinic medicines with prices
     pan = next(m for m in shelf if m["brand"] == "Pan 40")
     assert pan["expired_stock"] == 10  # the expired batch is there, but not usable stock
     assert pan["stock"] == 60

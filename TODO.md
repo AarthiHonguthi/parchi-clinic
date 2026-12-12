@@ -117,3 +117,5 @@ this records what is left.
 - [ ] Test with real doctor recordings (only generated voices so far); watch "Cetzine" -> "set sign".
 - [ ] Sarvam credits: Rs 100 free; top up or remove SARVAM_API_KEY after the demo.
 - [ ] Uploaded mp3/m4a whole recordings still use Groq; convert to WAV server-side to use Sarvam.
+- [x] Pharmacist can add extra medicines while packing, with prices and a total; Ready bills them and updates stock (plan 0016).
+- [ ] Clinic to verify the prices in `seed/shelf.json` (approximate MRP per tablet / bottle / tube).

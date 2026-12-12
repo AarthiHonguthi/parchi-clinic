@@ -347,6 +347,581 @@
           "qty": 20
         }
       ]
+    },
+    {
+      "brand": "Allegra 120",
+      "salt": "Fexofenadine",
+      "strength": "120 mg",
+      "form": "tablet",
+      "colour": "gulabi",
+      "shape": "oval",
+      "hex": "#f1c9b8",
+      "price_paise": 1400,
+      "reorder_level": 10,
+      "aliases": [
+        "allegra",
+        "alegra"
+      ],
+      "batches": [
+        {
+          "batch_no": "AL-2506",
+          "expiry": "2027-06-30",
+          "qty": 40
+        }
+      ]
+    },
+    {
+      "brand": "Limcee 500",
+      "salt": "Vitamin C",
+      "strength": "500 mg",
+      "form": "tablet",
+      "colour": "peeli",
+      "shape": "round",
+      "hex": "#f4d35e",
+      "price_paise": 250,
+      "reorder_level": 30,
+      "aliases": [
+        "limcee",
+        "limsi"
+      ],
+      "batches": [
+        {
+          "batch_no": "LM-2507",
+          "expiry": "2027-07-31",
+          "qty": 120
+        }
+      ]
+    },
+    {
+      "brand": "Becosules",
+      "salt": "Vitamin B-complex",
+      "strength": "1 cap",
+      "form": "capsule",
+      "colour": "laal",
+      "shape": "capsule",
+      "hex": "#c0392b",
+      "price_paise": 250,
+      "reorder_level": 30,
+      "aliases": [
+        "becosules",
+        "becosul",
+        "b complex"
+      ],
+      "batches": [
+        {
+          "batch_no": "BC-2505",
+          "expiry": "2027-05-31",
+          "qty": 150
+        }
+      ]
+    },
+    {
+      "brand": "Shelcal 500",
+      "salt": "Calcium + Vitamin D3",
+      "strength": "500 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "oval",
+      "hex": "#f5f1e6",
+      "price_paise": 800,
+      "reorder_level": 20,
+      "aliases": [
+        "shelcal",
+        "calcium"
+      ],
+      "batches": [
+        {
+          "batch_no": "SH-2508",
+          "expiry": "2027-08-31",
+          "qty": 90
+        }
+      ]
+    },
+    {
+      "brand": "Evion 400",
+      "salt": "Vitamin E",
+      "strength": "400 mg",
+      "form": "capsule",
+      "colour": "peeli",
+      "shape": "capsule",
+      "hex": "#e9c46a",
+      "price_paise": 700,
+      "reorder_level": 20,
+      "aliases": [
+        "evion",
+        "evian"
+      ],
+      "batches": [
+        {
+          "batch_no": "EV-2509",
+          "expiry": "2027-09-30",
+          "qty": 60
+        }
+      ]
+    },
+    {
+      "brand": "Zincovit",
+      "salt": "Multivitamin + Zinc",
+      "strength": "1 tab",
+      "form": "tablet",
+      "colour": "narangi",
+      "shape": "oval",
+      "hex": "#f4a259",
+      "price_paise": 600,
+      "reorder_level": 30,
+      "aliases": [
+        "zincovit",
+        "zinc"
+      ],
+      "batches": [
+        {
+          "batch_no": "ZV-2506",
+          "expiry": "2027-06-30",
+          "qty": 100
+        }
+      ]
+    },
+    {
+      "brand": "Digene",
+      "salt": "Antacid",
+      "strength": "1 tab",
+      "form": "tablet",
+      "colour": "gulabi",
+      "shape": "round",
+      "hex": "#f3b7c6",
+      "price_paise": 150,
+      "reorder_level": 40,
+      "aliases": [
+        "digene",
+        "digen"
+      ],
+      "batches": [
+        {
+          "batch_no": "DG-2504",
+          "expiry": "2027-04-30",
+          "qty": 200
+        }
+      ]
+    },
+    {
+      "brand": "Eno",
+      "salt": "Antacid fruit salt",
+      "strength": "5 g sachet",
+      "form": "sachet",
+      "colour": "safed",
+      "shape": "sachet",
+      "hex": "#e8f1f2",
+      "price_paise": 1000,
+      "reorder_level": 10,
+      "aliases": [
+        "eno",
+        "ino"
+      ],
+      "batches": [
+        {
+          "batch_no": "EN-2507",
+          "expiry": "2027-07-31",
+          "qty": 40
+        }
+      ]
+    },
+    {
+      "brand": "Omez 20",
+      "salt": "Omeprazole",
+      "strength": "20 mg",
+      "form": "capsule",
+      "colour": "gulabi",
+      "shape": "capsule",
+      "hex": "#e5989b",
+      "price_paise": 600,
+      "reorder_level": 20,
+      "aliases": [
+        "omez",
+        "omes"
+      ],
+      "batches": [
+        {
+          "batch_no": "OM-2505",
+          "expiry": "2027-05-31",
+          "qty": 90
+        }
+      ]
+    },
+    {
+      "brand": "Norflox 400",
+      "salt": "Norfloxacin",
+      "strength": "400 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "oblong",
+      "hex": "#f7f7f2",
+      "price_paise": 600,
+      "reorder_level": 10,
+      "aliases": [
+        "norflox",
+        "norflaks"
+      ],
+      "batches": [
+        {
+          "batch_no": "NF-2506",
+          "expiry": "2027-06-30",
+          "qty": 40
+        }
+      ]
+    },
+    {
+      "brand": "Metrogyl 400",
+      "salt": "Metronidazole",
+      "strength": "400 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "round",
+      "hex": "#f2f2ec",
+      "price_paise": 250,
+      "reorder_level": 20,
+      "aliases": [
+        "metrogyl",
+        "metrojil"
+      ],
+      "batches": [
+        {
+          "batch_no": "MG-2507",
+          "expiry": "2027-07-31",
+          "qty": 100
+        }
+      ]
+    },
+    {
+      "brand": "Zenflox 200",
+      "salt": "Ofloxacin",
+      "strength": "200 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "round",
+      "hex": "#f6f6f1",
+      "price_paise": 900,
+      "reorder_level": 10,
+      "aliases": [
+        "zenflox",
+        "zenflaks"
+      ],
+      "batches": [
+        {
+          "batch_no": "ZF-2508",
+          "expiry": "2027-08-31",
+          "qty": 40
+        }
+      ]
+    },
+    {
+      "brand": "Brufen 400",
+      "salt": "Ibuprofen",
+      "strength": "400 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "oblong",
+      "hex": "#f4f1ea",
+      "price_paise": 200,
+      "reorder_level": 30,
+      "aliases": [
+        "brufen",
+        "brufin"
+      ],
+      "batches": [
+        {
+          "batch_no": "BR-2505",
+          "expiry": "2027-05-31",
+          "qty": 120
+        }
+      ]
+    },
+    {
+      "brand": "Voveran 50",
+      "salt": "Diclofenac",
+      "strength": "50 mg",
+      "form": "tablet",
+      "colour": "peeli",
+      "shape": "round",
+      "hex": "#f1d36b",
+      "price_paise": 400,
+      "reorder_level": 20,
+      "aliases": [
+        "voveran",
+        "voveren"
+      ],
+      "batches": [
+        {
+          "batch_no": "VV-2506",
+          "expiry": "2027-06-30",
+          "qty": 80
+        }
+      ]
+    },
+    {
+      "brand": "Zerodol-P",
+      "salt": "Aceclofenac + Paracetamol",
+      "strength": "100 mg + 325 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "oblong",
+      "hex": "#f5f5ef",
+      "price_paise": 1000,
+      "reorder_level": 20,
+      "aliases": [
+        "zerodol",
+        "zerodol p"
+      ],
+      "batches": [
+        {
+          "batch_no": "ZD-2509",
+          "expiry": "2027-09-30",
+          "qty": 80
+        }
+      ]
+    },
+    {
+      "brand": "Meftal-Spas",
+      "salt": "Mefenamic acid + Dicyclomine",
+      "strength": "250 mg + 10 mg",
+      "form": "tablet",
+      "colour": "peeli",
+      "shape": "oval",
+      "hex": "#f0d98a",
+      "price_paise": 500,
+      "reorder_level": 20,
+      "aliases": [
+        "meftal spas",
+        "meftal"
+      ],
+      "batches": [
+        {
+          "batch_no": "MS-2507",
+          "expiry": "2027-07-31",
+          "qty": 80
+        }
+      ]
+    },
+    {
+      "brand": "Ondem 4",
+      "salt": "Ondansetron",
+      "strength": "4 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "oval",
+      "hex": "#f8f8f3",
+      "price_paise": 500,
+      "reorder_level": 20,
+      "aliases": [
+        "ondem",
+        "ondam"
+      ],
+      "batches": [
+        {
+          "batch_no": "OD-2506",
+          "expiry": "2027-06-30",
+          "qty": 60
+        }
+      ]
+    },
+    {
+      "brand": "Domstal 10",
+      "salt": "Domperidone",
+      "strength": "10 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "round",
+      "hex": "#f9f9f4",
+      "price_paise": 300,
+      "reorder_level": 20,
+      "aliases": [
+        "domstal",
+        "domstel"
+      ],
+      "batches": [
+        {
+          "batch_no": "DS-2508",
+          "expiry": "2027-08-31",
+          "qty": 100
+        }
+      ]
+    },
+    {
+      "brand": "Ascoril LS Syrup",
+      "salt": "Ambroxol + Levosalbutamol + Guaifenesin",
+      "strength": "100 ml",
+      "form": "syrup",
+      "colour": "bhura",
+      "shape": "bottle",
+      "hex": "#8d6e63",
+      "price_paise": 12500,
+      "reorder_level": 5,
+      "aliases": [
+        "ascoril",
+        "ascoril ls",
+        "askoril"
+      ],
+      "batches": [
+        {
+          "batch_no": "AC-2509",
+          "expiry": "2027-03-31",
+          "qty": 15
+        }
+      ]
+    },
+    {
+      "brand": "Betadine Ointment",
+      "salt": "Povidone iodine",
+      "strength": "5% 15 g",
+      "form": "cream",
+      "colour": "bhura",
+      "shape": "tube",
+      "hex": "#6d4c41",
+      "price_paise": 8000,
+      "reorder_level": 5,
+      "aliases": [
+        "betadine",
+        "betadine ointment"
+      ],
+      "batches": [
+        {
+          "batch_no": "BT-2511",
+          "expiry": "2027-11-30",
+          "qty": 12
+        }
+      ]
+    },
+    {
+      "brand": "Soframycin Cream",
+      "salt": "Framycetin",
+      "strength": "1% 20 g",
+      "form": "cream",
+      "colour": "safed",
+      "shape": "tube",
+      "hex": "#eceff1",
+      "price_paise": 5500,
+      "reorder_level": 5,
+      "aliases": [
+        "soframycin",
+        "sofra mycin"
+      ],
+      "batches": [
+        {
+          "batch_no": "SF-2510",
+          "expiry": "2027-10-31",
+          "qty": 12
+        }
+      ]
+    },
+    {
+      "brand": "Volini Gel",
+      "salt": "Diclofenac + Menthol",
+      "strength": "30 g",
+      "form": "cream",
+      "colour": "hara",
+      "shape": "tube",
+      "hex": "#81c784",
+      "price_paise": 11000,
+      "reorder_level": 5,
+      "aliases": [
+        "volini",
+        "volini gel"
+      ],
+      "batches": [
+        {
+          "batch_no": "VL-2509",
+          "expiry": "2027-09-30",
+          "qty": 10
+        }
+      ]
+    },
+    {
+      "brand": "Otrivin Drops",
+      "salt": "Xylometazoline",
+      "strength": "0.1% 10 ml",
+      "form": "drops",
+      "colour": "neela",
+      "shape": "bottle",
+      "hex": "#64b5f6",
+      "price_paise": 9000,
+      "reorder_level": 5,
+      "aliases": [
+        "otrivin",
+        "otrivin drops"
+      ],
+      "batches": [
+        {
+          "batch_no": "OT-2508",
+          "expiry": "2027-08-31",
+          "qty": 10
+        }
+      ]
+    },
+    {
+      "brand": "Telma 40",
+      "salt": "Telmisartan",
+      "strength": "40 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "oblong",
+      "hex": "#f6f6f0",
+      "price_paise": 800,
+      "reorder_level": 30,
+      "aliases": [
+        "telma",
+        "telma 40"
+      ],
+      "batches": [
+        {
+          "batch_no": "TL-2507",
+          "expiry": "2027-07-31",
+          "qty": 90
+        }
+      ]
+    },
+    {
+      "brand": "Atorva 10",
+      "salt": "Atorvastatin",
+      "strength": "10 mg",
+      "form": "tablet",
+      "colour": "safed",
+      "shape": "oval",
+      "hex": "#f7f7f1",
+      "price_paise": 650,
+      "reorder_level": 30,
+      "aliases": [
+        "atorva",
+        "atorva 10"
+      ],
+      "batches": [
+        {
+          "batch_no": "AT-2508",
+          "expiry": "2027-08-31",
+          "qty": 90
+        }
+      ]
+    },
+    {
+      "brand": "Uprise D3",
+      "salt": "Vitamin D3",
+      "strength": "60000 IU",
+      "form": "capsule",
+      "colour": "peeli",
+      "shape": "capsule",
+      "hex": "#f2c94c",
+      "price_paise": 2800,
+      "reorder_level": 10,
+      "aliases": [
+        "uprise",
+        "uprise d3",
+        "vitamin d"
+      ],
+      "batches": [
+        {
+          "batch_no": "UP-2510",
+          "expiry": "2027-10-31",
+          "qty": 40
+        }
+      ]
     }
   ]
 }
