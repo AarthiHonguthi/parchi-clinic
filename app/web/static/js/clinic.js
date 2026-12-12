@@ -780,7 +780,6 @@ function wireCorrection(v, box) {
 
 async function draft(v, box) {
   if (!S.shelf.length) S.shelf = await api("GET", "/api/shelf");
-  const blocked = v.items.some((i) => i.status !== "green");
   const tally = ["green", "yellow", "red"].map((s) => [s, v.items.filter((i) => i.status === s).length]).filter(([, n]) => n);
   box.innerHTML = `<div class="card">
     <div class="card-h"><h2>Draft prescription</h2><button class="btn sm ghost" id="d-more" style="margin-left:auto">${icon("mic")} Record more</button>${v.voices ? `<span class="badge blue">${v.voices} voice${v.voices > 1 ? "s" : ""} heard</span>` : ""}${tally.map(([s, n]) => `<span class="badge ${s}">${n} ${s}</span>`).join("")}</div>
@@ -799,8 +798,7 @@ async function draft(v, box) {
     <div class="row" style="margin-top:6px;flex-wrap:nowrap"><div class="combo add-combo">
       <span class="combo-ic">${icon("pill")}</span><input id="d-add" placeholder="+ Add a medicine: type a name" autocomplete="off">
       <div class="combo-menu" hidden></div></div>
-      <span class="spacer"></span><button class="btn lg" id="d-ok" ${blocked || !v.items.length ? "disabled" : ""}>${icon("check")} Approve and send</button></div>
-    ${blocked ? '<p class="muted" style="text-align:right;margin:8px 0 0">Fix the yellow and red rows first. The server will not accept approval before that.</p>' : ""}
+      <span class="spacer"></span><button class="btn lg" id="d-ok" ${!v.items.length ? "disabled" : ""}>${icon("check")} Approve and send</button></div>
   </div>`;
   const patch = async (id, change) => { try { draft(await api("PATCH", `/api/visits/${v.id}/items/${id}`, change), box); } catch (e) { toast(e.message); } };
   $$("[data-opt]", box).forEach((b) => (b.onclick = () => patch(b.dataset.item, { medicine_id: Number(b.dataset.opt) })));

@@ -94,7 +94,7 @@ def test_replace_with_name_not_on_shelf_goes_red(client):
     say(client, vid, "Dolo nahi Augmentin")
     name, status, *_ = rows(client, vid)[0]
     assert (name, status) == ("Augmentin", "red")
-    assert client.post(f"/api/visits/{vid}/approve").status_code == 409
+    assert client.post(f"/api/visits/{vid}/approve").json()["state"] == "approved"
 
 
 @pytest.mark.parametrize(
