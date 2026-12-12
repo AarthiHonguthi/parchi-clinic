@@ -604,6 +604,7 @@ tr.real td:first-child { box-shadow: inset 3px 0 0 #2ab3c8; }
 .doc-opt.on { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 3px var(--ring)55; }
 .doc-opt .t { display: grid; }
 .spec-chip { display: inline-block; margin: 2px 4px 0 0; padding: 2px 9px; border-radius: 99px; background: var(--brand-soft); color: var(--brand-ink); font-size: 12px; font-weight: 600; }
+.spec-chip.off { background: transparent; border: 1px dashed var(--line); color: var(--muted); text-decoration: line-through; }
 #c-doc textarea { width: 100%; font: inherit; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; resize: vertical; }
 .g-main > * { min-width: 0; }
 .item .t { min-width: 0; }

@@ -258,8 +258,13 @@ function chooseDoctor(p) {
     try {
       const r = await api("POST", "/api/doctors/suggest", { problem });
       const all = [...r.doctors, ...r.others];
+      // A suggested specialty with no doctor here is shown as missing, so the front desk can
+      // send the patient to a General Physician or refer them to another hospital.
+      const has = (s) => r.doctors.some((d) => d.specialization === s);
+      const missing = r.specialties.filter((s) => !has(s));
       $("#c-docs").innerHTML = `<p class="muted" style="margin:14px 0 4px">Suggested ${r.source === "ai" ? "by AI" : "by keywords"}:
-          ${r.specialties.map((x) => `<span class="spec-chip">${esc(x)}</span>`).join("")}</p>
+          ${r.specialties.map((x) => `<span class="spec-chip${has(x) ? "" : " off"}">${esc(x)}</span>`).join("")}</p>
+        ${missing.length ? `<p class="muted" style="margin:0 0 8px">No ${esc(missing.join(" or "))} at this hospital. Showing who can see the patient here; you can also refer them from Referrals.</p>` : ""}
         ${r.doctors.length ? `<div class="doc-pick">${r.doctors.map(opt).join("")}</div>` : `<p class="muted">No doctor here has that specialization.</p>`}
         ${r.others.length ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Other doctors (${r.others.length})</summary>
           <div class="doc-pick">${r.others.map(opt).join("")}</div></details>` : ""}

@@ -10,6 +10,7 @@ import asyncio
 import time
 
 from app import config
+from app.providers import hindi_voice
 from app.providers.base import ProviderUnavailable
 
 VOICES = {"te": "te-IN-ShrutiNeural", "hi": "hi-IN-SwaraNeural", "en": "en-IN-NeerjaNeural"}
@@ -48,6 +49,8 @@ def speak(text: str, lang: str | None) -> bytes:
         raise ProviderUnavailable("nothing to say")
     if time.monotonic() < _paused_until:
         raise ProviderUnavailable("voice audio paused after repeated failures")
+    if (lang or "")[:2].lower() == "hi":
+        text = hindi_voice.spoken(text)  # Roman Hindi read with English sounds otherwise
     error = "voice audio failed"
     for _ in range(TRIES):
         try:

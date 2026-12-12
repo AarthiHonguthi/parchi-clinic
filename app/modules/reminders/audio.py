@@ -23,8 +23,13 @@ _known: dict[str, tuple[str, str]] = {}
 _lock = threading.Lock()
 
 
+# Bump when the way a sentence is voiced changes, so old MP3s on disk are not reused
+# (v2: Hindi read from Devanagari, app/providers/hindi_voice.py).
+VOICE_VERSION = "v2"
+
+
 def _key(text: str, lang: str) -> str:
-    return hashlib.sha256(f"{lang}|{text}".encode()).hexdigest()[:20]
+    return hashlib.sha256(f"{VOICE_VERSION}|{lang}|{text}".encode()).hexdigest()[:20]
 
 
 def _path(key: str) -> Path:
