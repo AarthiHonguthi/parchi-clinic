@@ -11,11 +11,11 @@ const ROLES = {
   compounder: {
     title: "Compounder", tint: "t-blue", icon: "userPlus", blurb: "Front desk: registers patients and asks for consent.",
     nav: [["dashboard", "Dashboard", "home"], ["schedule", "Schedule", "calendar"], ["register", "Register patient", "userPlus"],
-      ["followups", "Follow-ups", "calendar"], ["referrals", "Referrals", "send"], ["patients", "Patients", "users"]],
+      ["followups", "Follow-ups", "calendar"], ["reminders", "Reminders", "bell"], ["referrals", "Referrals", "send"], ["patients", "Patients", "users"]],
   },
   doctor: {
     title: "Doctor", tint: "t-brand", icon: "steth", blurb: "Talks to the patient, checks the draft, approves.",
-    nav: [["dashboard", "Dashboard", "home"], ["schedule", "Schedule", "calendar"], ["consult", "Consultation", "steth"], ["patients", "Patients", "users"], ["shelf", "Clinic shelf", "shelf"]],
+    nav: [["dashboard", "Dashboard", "home"], ["schedule", "Schedule", "calendar"], ["consult", "Consultation", "steth"], ["patients", "Patients", "users"], ["reminders", "Reminders", "bell"], ["shelf", "Clinic shelf", "shelf"]],
   },
   pharmacist: {
     title: "Pharmacist", tint: "t-violet", icon: "pill", blurb: "Packs approved prescriptions and keeps stock right.",
@@ -53,8 +53,9 @@ function shell() {
     location.replace("/login");
   };
   $("#page-title").textContent = r.nav.find(([id]) => id === S.page)?.[1] || "Dashboard";
-  // WhatsApp is optional (the in-app patient phone is the channel), so it is not flagged here.
-  const missing = Object.entries(S.health.keys).filter(([k, ok]) => !ok && k !== "whatsapp").map(([k]) => k.replace(/_/g, " "));
+  // WhatsApp and real reminder calls are optional (the in-app patient phone is the channel), so
+  // they are not flagged here.
+  const missing = Object.entries(S.health.keys).filter(([k, ok]) => !ok && !["whatsapp", "reminder_calls"].includes(k)).map(([k]) => k.replace(/_/g, " "));
   $("#status").innerHTML = !navigator.onLine
     ? `<span class="pill-status bad">Offline. Changes will sync when the internet is back.</span>`
     : missing.length
@@ -73,8 +74,8 @@ async function draw() {
   shell();
   view().classList.toggle("wide", S.page === "schedule");
   const pages = {
-    compounder: { dashboard: compounderHome, schedule: schedulePage, register: registerPage, followups: followupsPage, referrals: referralsPage, patients: patientsPage },
-    doctor: { dashboard: doctorHome, schedule: schedulePage, consult: consultPage, patients: patientsPage, shelf: shelfPage, patient: patientPage },
+    compounder: { dashboard: compounderHome, schedule: schedulePage, register: registerPage, followups: followupsPage, reminders: remindersPage, referrals: referralsPage, patients: patientsPage },
+    doctor: { dashboard: doctorHome, schedule: schedulePage, consult: consultPage, patients: patientsPage, reminders: remindersPage, shelf: shelfPage, patient: patientPage },
     pharmacist: { dashboard: pharmacistHome, packing: packingPage, shelf: shelfPage, ledger: ledgerPage, patient: patientPage },
   }[S.role];
   try { await (pages[S.page] || pages.dashboard)(); } catch (e) { view().innerHTML = `<div class="card empty">${icon("alert")}${esc(e.message)}</div>`; }
@@ -157,6 +158,12 @@ async function registerPage() {
         </div>
         <label style="margin-top:12px">Patient's language <span class="muted">(voice note and messages)</span></label>
         <select id="c-lang"><option value="hi">Hindi</option><option value="te">Telugu</option><option value="kn">Kannada (English for now)</option><option value="en">English</option></select>
+        <label style="margin-top:12px">Medicine reminders <span class="muted">(ask: "How should we remind you to take your medicine?")</span></label>
+        <select id="c-remind">${REMIND_OPTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
+        <div id="c-times" hidden style="margin-top:10px">
+          <div class="muted" style="margin-bottom:6px">At what time? Ask: "Subah, dopahar aur raat ki dawai kab lete hain?"</div>
+          ${timeInputs("c-t", DEFAULT_TIMES)}
+        </div>
         <div style="margin-top:18px"><button class="btn lg" id="c-go">${icon("userPlus")} Register</button></div>
       </div>
       <div id="c-result" style="margin-top:18px"></div>
@@ -170,11 +177,16 @@ async function registerPage() {
         age: $("#c-age").value ? Number($("#c-age").value) : null, sex: $("#c-sex").value || null,
         language: $("#c-lang").value || "hi",
       });
+      const mode = $("#c-remind").value;
+      if (mode !== "none" || r.patient.reminder_mode !== "none") {
+        r.patient = await api("PUT", `/api/patients/${r.patient.id}/reminders`, { mode, times: readTimes("c-t") });
+      }
       registered(r);
     } catch (e) { toast(e.message); }
   };
   // A block body: an on* handler that returns false cancels the key, so no digit could be typed.
   $("#c-phone").onkeydown = (e) => { if (e.key === "Enter") $("#c-go").click(); };
+  $("#c-remind").onchange = (e) => { $("#c-times").hidden = e.target.value === "none"; };
 }
 
 // The consent question in the patient's own language, with a reading aid for the front desk.
@@ -302,11 +314,13 @@ async function patientPage() {
       ${statCard(h.visits[0] ? when(h.visits[0].approved_at || h.visits[0].created_at) : "–", "Last visit", "clock", "t-violet")}
       ${statCard(h.replies.length, "Replies from patient", "message", "t-yellow")}
     </div>
+    <div id="p-remind"></div>
     <div class="grid g-main">
       <div>${h.visits.length ? h.visits.map(visitCard).join("") : `<div class="card">${empty("history", "No approved visits yet.")}</div>`}</div>
       <div class="card"><div class="card-h">${icon("message")}<h2>Patient replies</h2></div>
         ${h.replies.length ? h.replies.slice().reverse().map((m) => `<div class="item"><div class="t"><b>${esc(m.text)}</b><span class="muted">${when(m.created_at)}</span></div></div>`).join("") : empty("message", "No replies.")}</div>
     </div></div>`;
+  if (S.role === "doctor") reminderCard($("#p-remind"), p.id);
   $("#back").onclick = () => go("patients");
   if (prev) $("#prev").onclick = () => go("patient", { patientId: prev.id });
   if (next) $("#next").onclick = () => go("patient", { patientId: next.id });
@@ -314,6 +328,101 @@ async function patientPage() {
     const url = location.origin + b.dataset.copy;
     try { await navigator.clipboard.writeText(url); toast("Patient link copied. It works for 7 days."); } catch { window.prompt("Copy this link:", url); }
   }));
+}
+
+// ---------- dose reminders (plan 0015) ----------
+const REMIND_OPTIONS = [["none", "No reminders"], ["call", "Phone call from Saathi"], ["whatsapp", "WhatsApp message"], ["both", "Call, then WhatsApp if missed"]];
+const REMIND_SHORT = { none: "No reminders", call: "Call", whatsapp: "WhatsApp", both: "Call + WhatsApp" };
+const OUTCOME = {
+  taken: ["green", "Taken"], not_taken: ["red", "Not taken"], not_yet: ["yellow", "Not yet"],
+  not_answered: ["", "Not answered"], unclear: ["", "Not clear"],
+};
+const SLOT_NAME = { morning: "Morning", afternoon: "Afternoon", night: "Night" };
+const DEFAULT_TIMES = { morning: "09:00", afternoon: "13:00", night: "21:00" };
+const timesOf = (p) => ({ morning: p.remind_morning || DEFAULT_TIMES.morning, afternoon: p.remind_afternoon || DEFAULT_TIMES.afternoon, night: p.remind_night || DEFAULT_TIMES.night });
+const ampm = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
+function timeInputs(prefix, times) {
+  return `<div class="grid" style="grid-template-columns:repeat(3,1fr);gap:10px">${Object.keys(SLOT_NAME).map((s) =>
+    `<label style="margin:0">${SLOT_NAME[s]}<input type="time" id="${prefix}-${s}" value="${esc(times[s])}"></label>`).join("")}</div>`;
+}
+const readTimes = (prefix) => Object.fromEntries(Object.keys(SLOT_NAME).map((s) => [s, $(`#${prefix}-${s}`).value]));
+const outcomeBadge = (o) => `<span class="badge ${OUTCOME[o]?.[0] || ""}">${OUTCOME[o]?.[1] || esc(o)}</span>`;
+const ist = (ts) => new Date(ts.replace(" ", "T") + "Z").toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function callStatus(c) {
+  const what = { ringing: "ringing…", answered: "on the call", no_answer: "not answered", ended: "answered" }[c.status] || c.status;
+  return `Call ${c.attempt}: ${what}`;
+}
+
+async function sendReminderNow(pid) {
+  try {
+    const r = await api("POST", `/api/reminders/patient/${pid}/send-now`);
+    toast(r.status === "calling" ? "Saathi is calling the patient now" : r.status === "sent" ? "WhatsApp reminder sent" : `Reminder: ${r.status}`);
+  } catch (e) { toast(e.message); }
+}
+
+async function reminderCard(box, pid) {
+  let h;
+  try { h = await api("GET", `/api/reminders/patient/${pid}`); } catch { return; }
+  // One row per dose time, one badge per medicine.
+  const rows = [];
+  h.events.forEach((e) => {
+    let row = rows.find((r) => r.id === e.reminder_id);
+    if (!row) rows.push((row = { id: e.reminder_id, due: e.due_at, slot: e.slot, items: [] }));
+    row.items.push(e);
+  });
+  const c = h.counts;
+  box.innerHTML = `<div class="card"><div class="card-h">${icon("bell")}<h2>Medicine reminders</h2>
+      <span class="muted" style="margin-left:auto">${h.mode !== "none" ? `At ${Object.keys(SLOT_NAME).map((s) => `${SLOT_NAME[s].toLowerCase()} ${ampm(h.times[s])}`).join(" · ")} · ` : ""}${h.mode_at ? `chosen ${esc(ist(h.mode_at))}` : "not chosen yet"}</span></div>
+    <div class="row" style="gap:8px">${REMIND_OPTIONS.map(([v, l]) => `<button class="btn sm ${h.mode === v ? "" : "ghost"}" data-mode="${v}">${l}</button>`).join("")}
+      <span class="spacer"></span><button class="btn sm" id="r-now" ${h.mode === "none" ? "disabled" : ""}>${icon("bell")} Send reminder now</button></div>
+    <div class="row" style="gap:8px;margin-top:12px">${["taken", "not_taken", "not_yet", "not_answered", "unclear"].filter((k) => c[k]).map((k) => `${outcomeBadge(k)} <b>${c[k]}</b>`).join(" &nbsp; ") || '<span class="muted">No answers yet.</span>'}</div>
+    ${rows.length ? `<table style="margin-top:12px"><tr><th>When</th><th>Medicines</th><th>Heard</th></tr>${rows.map((r) => `<tr><td>${esc(SLOT_NAME[r.slot] || r.slot)} · ${esc(ist(r.due))}</td>
+      <td>${r.items.map((e) => `<div>${esc(e.medicine)} ${outcomeBadge(e.outcome)}</div>`).join("")}</td>
+      <td class="muted">${esc(r.items.map((e) => e.said_text).filter(Boolean)[0] || ({ call: "Call", whatsapp_button: "WhatsApp button", whatsapp_text: "WhatsApp", system: "No answer" })[r.items[0].source] || "")}</td></tr>`).join("")}</table>` : ""}
+    ${h.upcoming.length ? `<p class="muted" style="margin:12px 0 0">Next: ${h.upcoming.map((u) => `${esc(SLOT_NAME[u.slot])} ${esc(ist(u.due_at))}`).join(" · ")}</p>` : ""}
+    <p class="muted" style="margin:8px 0 0">Patient-reported. Saathi only asks; it never changes the prescription.</p></div>`;
+  $$("[data-mode]", box).forEach((b) => (b.onclick = async () => {
+    try { await api("PUT", `/api/patients/${pid}/reminders`, { mode: b.dataset.mode }); reminderCard(box, pid); } catch (e) { toast(e.message); }
+  }));
+  $("#r-now", box).onclick = async () => { await sendReminderNow(pid); reminderCard(box, pid); };
+}
+
+async function remindersPage() {
+  const [live, people] = await Promise.all([api("GET", "/api/reminders/live"), api("GET", "/api/patients")]);
+  const withRx = people.filter((p) => p.visits > 0);
+  view().innerHTML = `<div class="grid" style="gap:18px">
+    <div class="card"><div class="card-h">${icon("bell")}<h2>Reminders going on</h2><span class="muted" style="margin-left:auto">Updates by itself</span></div>
+      <div id="r-live">${liveRows(live)}</div></div>
+    <div class="card"><div class="card-h">${icon("users")}<h2>How each patient wants reminders</h2></div>
+      ${withRx.length ? `<table><tr><th>Patient</th><th>How</th><th>Morning · Afternoon · Night</th><th></th></tr>${withRx.map((p) => `<tr><td><b>${esc(p.name || "Unnamed")}</b><div class="muted">${esc(p.phone)}</div></td>
+        <td><select id="pm-${p.id}" style="width:auto">${REMIND_OPTIONS.map(([v, l]) => `<option value="${v}" ${p.reminder_mode === v ? "selected" : ""}>${l}</option>`).join("")}</select></td>
+        <td style="min-width:330px">${timeInputs(`pt-${p.id}`, timesOf(p))}</td>
+        <td style="white-space:nowrap"><button class="btn sm" data-save="${p.id}">Save</button>
+          <button class="btn sm ghost" data-now="${p.id}" ${p.reminder_mode === "none" ? "disabled" : ""} title="For testing: remind right now">Test now</button></td></tr>`).join("")}</table>`
+        : empty("users", "Patients appear here after their first approved prescription.")}
+      <p class="muted" style="margin:10px 0 0">Reminders go by themselves at each patient's times, only for the dose times on their prescription (1-0-1 = morning and night). A missed call is tried once more; after that it is marked not answered. Changing a time moves the reminders already planned.</p></div>
+  </div>`;
+  $$("[data-save]").forEach((b) => (b.onclick = async () => {
+    const id = b.dataset.save;
+    try { await api("PUT", `/api/patients/${id}/reminders`, { mode: $(`#pm-${id}`).value, times: readTimes(`pt-${id}`) }); toast("Saved. Reminders will go at the new times."); remindersPage(); } catch (e) { toast(e.message); }
+  }));
+  $$("[data-now]").forEach((b) => (b.onclick = async () => { await sendReminderNow(Number(b.dataset.now)); refreshLive(); }));
+  clearInterval(S.liveTimer);
+  S.liveTimer = setInterval(() => (S.page === "reminders" ? refreshLive() : clearInterval(S.liveTimer)), 3000);
+}
+
+async function refreshLive() {
+  try { const box = $("#r-live"); if (box) box.innerHTML = liveRows(await api("GET", "/api/reminders/live")); } catch { /* next tick */ }
+}
+
+function liveRows(live) {
+  if (!live.length) return empty("bell", "No reminders yet. Press \"Send reminder now\" for a patient below.");
+  const status = { calling: '<span class="badge blue">Calling</span>', sent: '<span class="badge yellow">Waiting for reply</span>', done: '<span class="badge green">Done</span>' };
+  return `<table><tr><th>Patient</th><th>Dose time</th><th>How</th><th>Progress</th><th>Answers</th></tr>${live.map((r) => `<tr>
+    <td><b>${esc(r.name || "")}</b></td><td>${esc(SLOT_NAME[r.slot] || r.slot)} · ${esc(ist(r.due_at))}</td><td>${esc(REMIND_SHORT[r.mode] || r.mode)}</td>
+    <td>${status[r.status] || `<span class="badge">${esc(r.status)}</span>`}<div class="muted" style="font-size:12px">${r.calls.map(callStatus).join(" · ")}</div></td>
+    <td>${r.answers.map((a) => outcomeBadge(a.outcome)).join(" ") || '<span class="muted">–</span>'}</td></tr>`).join("")}</table>`;
 }
 
 function visitCard(v) {
@@ -852,8 +961,9 @@ function sendModal(v) {
         <div><b>Patient's WhatsApp</b><span>Parchi PDF, Hindi voice note and your note, once packed · ${esc(p.phone || "")}</span></div><span class="switch"></span></label>
       <label class="send-opt"><input type="checkbox" id="s-ci" checked><span class="send-ic">${icon("calendar")}</span>
         <div><b>Check-in after the course</b><span>"Ab kaisa lag raha hai?" once, the day after the last dose</span></div><span class="switch"></span></label>
-      <label class="send-opt off"><input type="checkbox" disabled><span class="send-ic">${icon("clock")}</span>
-        <div><b>Daily dose reminders by voice <em class="soon-tag">Coming next</em></b><span>For patients who opt in</span></div><span class="switch"></span></label>
+      <label class="send-opt ${p.reminder_mode && p.reminder_mode !== "none" ? "on locked" : "off"}"><span class="send-ic">${icon("bell")}</span>
+        <div><b>Medicine reminders: ${esc(REMIND_SHORT[p.reminder_mode] || "No reminders")}</b><span>${p.reminder_mode && p.reminder_mode !== "none"
+          ? "Saathi reminds at each dose time and asks: taken, not yet or no" : "The patient has not chosen reminders. Set it on the Reminders page."}</span></div></label>
     </div>
     <div class="send-note">
       <div class="row" style="justify-content:space-between"><b>Closing message</b><span class="muted" id="s-count"></span></div>

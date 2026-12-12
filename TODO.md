@@ -77,10 +77,16 @@ this records what is left.
 - [ ] Test end to end with a real phone once the token and webhook are set.
 
 - [ ] WhatsApp: send the opening template only when no template went to that number in 24 h (now it precedes every batch).
-- [ ] Daily dose reminders by voice for patients who opt in (shown as "Coming next" in Approve and send).
+- [x] Daily dose reminders by voice for patients who opt in (plan 0015: call, WhatsApp, both or none).
 - [ ] WhatsApp: switch to a system-user token (expiry Never) before the live demo.
 - [ ] The default English closing note repeats "Thank you for visiting" now that the PDF caption says it; reword the closing presets.
 - [ ] The in-app /phone demo still speaks with the browser voice; it could play the same neural MP3 as WhatsApp.
+
+- [ ] Reminder calls: an Indian number without the trial notice (Twilio upgrade, Exotel or Plivo India number) after the demo.
+- [ ] Reminder calls: try Telugu speech on Twilio (`TWILIO_SPEECH_LANGS=hi,en,te`) with a real call; keypad works meanwhile.
+- [ ] Reminder calls: Kannada sentences and word lists.
+- [ ] Reminder calls: Web Push so the in-app call can ring a locked phone.
+- [ ] Reminder calls: the doctor sees "not taken twice in a row" as a flag (no alerting yet, by decision).
 
 ## 2026-12-12: Sign up, real passwords, specialist doctors (plan 0012)
 

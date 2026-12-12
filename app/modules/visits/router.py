@@ -12,6 +12,7 @@ from app.modules.extraction import interfaces as extraction
 from app.modules.followups import interfaces as followups
 from app.modules.messaging import interfaces as messaging
 from app.modules.referrals import interfaces as referrals
+from app.modules.reminders import interfaces as reminders
 from app.modules.visits import service
 from app.modules.visits.interfaces import doctor_owns_visit as own
 from app.modules.visits.service import VisitError
@@ -267,13 +268,15 @@ class Approve(BaseModel):
 
 @router.post("/visits/{visit_id}/approve", dependencies=[Depends(own)])
 def approve(visit_id: int, body: Approve | None = None):
-    # Approve, then schedule the course-end check-in if the doctor wants it. Both are idempotent.
+    # Approve, then schedule the course-end check-in if the doctor wants it, and the dose
+    # reminders (they ring only if the patient chose reminders). All idempotent.
     choice = body or Approve()
 
     def run(conn, vid):
         v = service.approve(conn, vid, choice.send_patient, choice.checkin, choice.closing_note)
         if v.get("checkin", 1):
             followups.schedule_checkin(conn, v)
+        reminders.schedule_for_visit(conn, v)
         return v
 
     return _run(run, visit_id)

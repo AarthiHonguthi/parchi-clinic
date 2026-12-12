@@ -41,6 +41,27 @@ class StaffClient(TestClient):
         return super().request(method, url, *args, **kwargs)
 
 
+# Real keys in a developer's .env must never reach a test: no real calls, no real tunnel.
+OFFLINE = (
+    "TWILIO_ACCOUNT_SID",
+    "TWILIO_AUTH_TOKEN",
+    "TWILIO_FROM",
+    "TWILIO_SPEECH_LANGS",
+    "PUBLIC_URL",
+    "REMINDER_RING_SECONDS",
+    "REMINDER_RETRY_SECONDS",
+    "REMINDER_REPLY_MINUTES",
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_keys(monkeypatch):
+    """Every test, with or without a client, starts as a fresh clone with no .env would: no
+    Groq, Sarvam, WhatsApp or Twilio key. A test that needs one sets it itself."""
+    for key in ("GROQ_API_KEY", "SARVAM_API_KEY", "WA_TOKEN", "WA_PHONE_NUMBER_ID", *OFFLINE):
+        monkeypatch.delenv(key, raising=False)
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr("app.config.DATA_DIR", tmp_path)
@@ -50,6 +71,7 @@ def client(tmp_path, monkeypatch):
         "WA_TOKEN",
         "WA_PHONE_NUMBER_ID",
         "SESSION_SECRET",
+        *OFFLINE,
     ):
         monkeypatch.delenv(key, raising=False)
     # Tests never reach the internet: the voice note goes out as text (its real fallback path).
@@ -64,7 +86,8 @@ def client(tmp_path, monkeypatch):
 def anon(tmp_path, monkeypatch):
     """A client that never signs in on its own, for checking that routes are closed."""
     monkeypatch.setattr("app.config.DATA_DIR", tmp_path)
-    monkeypatch.delenv("SESSION_SECRET", raising=False)
+    for key in ("SESSION_SECRET", *OFFLINE):
+        monkeypatch.delenv(key, raising=False)
     from app.main import app
 
     with TestClient(app) as c:

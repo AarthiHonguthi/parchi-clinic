@@ -619,3 +619,34 @@ tr.real td:first-child { box-shadow: inset 3px 0 0 #2ab3c8; }
 
 /* Sample text must not look like a filled-in value. */
 input::placeholder, textarea::placeholder { color: #a3adba; opacity: 1; font-style: italic; }
+
+/* Saathi's reminder call on the patient phone (plan 0015) */
+.screen { position: relative; }
+.call { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; color: #fff;
+  background: linear-gradient(180deg, #0b3d36 0%, #062824 100%); padding: 46px 18px 26px; }
+.call[hidden] { display: none; }
+.call-top { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.call-av { width: 88px; height: 88px; border-radius: 50%; background: #25d366; display: grid; place-items: center;
+  font-size: 40px; font-weight: 800; margin-bottom: 8px; }
+.call[data-state="ringing"] .call-av { animation: callpulse 1.2s ease-in-out infinite; }
+@keyframes callpulse { 50% { box-shadow: 0 0 0 18px rgba(37, 211, 102, .18); } }
+.call-top b { font-size: 22px; text-align: center; }
+.call-top span { opacity: .8; font-size: 14px; }
+.call-mid { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; text-align: center; }
+.call-med { font-weight: 700; font-size: 16px; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.call-med > div { display: flex; gap: 8px; align-items: center; }
+.call-med .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; }
+.call-med .muted { color: #b9d6d0; font-weight: 500; }
+.call-caption { font-size: 17px; line-height: 1.45; margin: 0; }
+.call-heard { color: #9fe3c4; min-height: 20px; margin: 0; font-size: 14px; }
+.call-answers { display: none; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.call-answers button { border: 0; border-radius: 12px; padding: 12px; font: inherit; font-weight: 700; cursor: pointer;
+  background: rgba(255, 255, 255, .14); color: #fff; }
+.call-answers button:active { background: rgba(255, 255, 255, .3); }
+.call-btns { display: flex; justify-content: space-around; }
+.call-btns button { width: 64px; height: 64px; border-radius: 50%; border: 0; font-size: 26px; color: #fff; cursor: pointer; }
+.call-yes { background: #25d366; }
+.call-no { background: #e5484d; }
+.call[data-state="ringing"] #call-hangup { display: none; }
+.call[data-state="live"] #call-accept, .call[data-state="live"] #call-decline { display: none; }
+.call[data-state="live"] .call-answers { display: flex; }

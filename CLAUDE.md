@@ -26,9 +26,11 @@ to make something pass. Fix the code instead, or raise the conflict explicitly.
 6. **Works with no API keys.** `docker compose up` on a fresh clone with no `.env` must load
    the main screen. Every provider has a no-key fallback and `/api/health` reports which keys
    are missing so the UI can say "key not set".
-7. **Vendor isolation.** Groq, Sarvam and WhatsApp calls live only in `app/providers/`. No paid services:
-   Groq free tier, and Sarvam (speech-to-text) only on its free credits under a daily cap
-   (`DAILY_SARVAM_LIMIT`, default 600 clips), with Groq taking over past it.
+7. **Vendor isolation.** Groq, Sarvam, WhatsApp and Twilio calls live only in `app/providers/`.
+   No paid services: Groq free tier, and Sarvam (speech-to-text) only on its free credits under
+   a daily cap (`DAILY_SARVAM_LIMIT`, default 600 clips), with Groq taking over past it. One
+   agreed exception (12 Dec 2026): Twilio's free trial credit (no card) for real reminder calls
+   to verified numbers, with the in-browser call as fallback.
    Each provider has a timeout, a retry budget and a fallback. Modules never import an HTTP
    client or vendor SDK directly.
 8. **Module seams.** A module may import another module only through its `interfaces.py`.
@@ -46,8 +48,9 @@ to make something pass. Fix the code instead, or raise the conflict explicitly.
 13. **UTC everywhere** in storage. Convert to IST only for display.
 14. **Every staff route is guarded on the server.** Use `Depends(require(...roles))` from
     `app.modules.auth.interfaces`. Public on purpose: `/api/health`, `/api/auth/*`, the patient's
-    phone demo (`/api/messages`, `/api/checkins/{id}/answer`), the WhatsApp webhook (checked by
-    Meta's signature) and the signed, expiring links `/p/{token}` and `/r/{token}`. Hiding a
+    phone demo (`/api/messages`, `/api/checkins/{id}/answer`, `/api/calls/*`, `/api/doses/{id}/
+    answer`), the WhatsApp webhook (checked by Meta's signature), the Twilio voice webhooks
+    `/api/voice/*` (checked by Twilio's signature) and the signed, expiring links `/p/{token}` and `/r/{token}`. Hiding a
     button is never the access check.
 15. **Every table carries `clinic_id`.** Multi-clinic later is a data change, not a migration.
 

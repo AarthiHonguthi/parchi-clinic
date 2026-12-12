@@ -127,7 +127,7 @@
 
   // Tell the visitor if the server has no speech keys (the demo still works).
   loadHealth().then((h) => {
-    const missing = Object.entries(h.keys).filter(([k, ok]) => !ok && k !== "whatsapp").map(([k]) => k.replace(/_/g, " "));
+    const missing = Object.entries(h.keys).filter(([k, ok]) => !ok && !["whatsapp", "reminder_calls"].includes(k)).map(([k]) => k.replace(/_/g, " "));
     if (missing.length) $("#status").innerHTML = `<span class="pill-status warn">Key not set: ${esc(missing.join(", "))}</span>`;
   }).catch(() => ($("#status").innerHTML = '<span class="pill-status bad">Server not reachable</span>'));
 })();

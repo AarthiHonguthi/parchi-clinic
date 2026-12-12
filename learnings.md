@@ -143,3 +143,8 @@ comparison on real clinic recordings before the demo.
   false return from an `on*` property handler is preventDefault: no digit could be typed in the
   phone box. Automated typing that inserts text directly (not key presses) hid it. Key handlers
   use block bodies; tests/test_js_handlers.py checks.
+
+## 2026-12-12: Reminder calls (plan 0015)
+**Context:** the patient chooses reminders by call, WhatsApp, both or none; Saathi asks per medicine and keeps a history.
+**Decision / Learning:** order of the word lists matters more than their size. "Later" first ("abhi nahi, baad mein", "ఇంకా లేదు" contain a no word), then "no" ("nahi liya" contains "liya"), then "yes". Telugu script is not transliterated by `to_latin`, so Telugu words are listed in both scripts, and stems ("వేసుకోలేద") catch polite suffixes like "వేసుకోలేదండి". A plain `\w` regex strips Telugu and Devanagari vowel signs; clean by Unicode category instead.
+**Do / Don't:** edge-tts takes about 1.8 s a sentence; make a call's audio in speaking order, three at a time, as soon as it starts ringing. A real Twilio call needs a longer ring backstop than the web call (connect time plus the trial notice and key press), and "completed" while still ringing means the trial key was never pressed: count it as missed. Docker compose must list every new setting (a test checks .env.example against compose).

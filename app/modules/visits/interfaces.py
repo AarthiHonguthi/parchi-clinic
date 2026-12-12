@@ -25,6 +25,7 @@ __all__ = [
     "mark_given",
     "patient",
     "set_feeling",
+    "set_reminder_mode",
     "use_final_transcript",
     "visit",
 ]
@@ -120,3 +121,12 @@ def set_feeling(conn: sqlite3.Connection, visit_id: int, feeling: str) -> None:
 def link_followup(conn: sqlite3.Connection, visit_id: int, parent_visit_id: int) -> None:
     """Mark a visit as the free follow-up of an earlier parchi. Call inside a transaction."""
     service.link_followup(conn, visit_id, parent_visit_id)
+
+
+def set_reminder_mode(
+    conn: sqlite3.Connection, patient_id: int, mode: str, actor: str, times: dict | None = None
+) -> dict:
+    """none, call, whatsapp or both, plus optional IST times {"morning": "09:00", ...}. Saves the
+    time of the choice (consent) and an audit row. Opens its own transaction. Raises VisitError
+    on an unknown mode, a time outside its part of the day, or an unknown patient."""
+    return service.set_reminder_mode(conn, patient_id, mode, actor, times)

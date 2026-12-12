@@ -66,7 +66,11 @@ def steps_for(row: sqlite3.Row) -> tuple[str, ...]:
         return ("checkin_template",) if whatsapp.checkin_template() else ("template", "buttons")
     if row["kind"] == "appointment" and json.loads(row["payload"]).get("pdf_url"):
         return ("template", "slip")
-    # Booking confirmation and referral link: one fixed-template text.
+    if row["kind"] == "dose_reminder":
+        # Same as a check-in: the opening template (outside the 24-hour window), then the
+        # Le li / Baad mein / Nahi li buttons.
+        return ("template", "buttons")
+    # Booking confirmation, referral link, dose thanks: one fixed-template text.
     return ("template", "text")
 
 
@@ -99,7 +103,8 @@ def deliver(conn: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
             wamids.append(wamid)
 
     rid = payload.get("reminder_id")
-    answers = [f"checkin:{rid}:ok", f"checkin:{rid}:not_ok"]
+    # A dose reminder carries its own button ids (dose:{rid}:yes / later / no).
+    answers = payload.get("answers") or [f"checkin:{rid}:ok", f"checkin:{rid}:not_ok"]
     for step in steps_for(row):
         if step in done:
             continue

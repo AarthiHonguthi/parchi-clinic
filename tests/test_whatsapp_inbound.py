@@ -257,3 +257,56 @@ def test_checkin_goes_out_with_buttons_or_template(monkeypatch):
 def test_local_number():
     assert whatsapp.local_number("919876500088") == "9876500088"
     assert whatsapp.local_number("+91 98765 00088") == "9876500088"
+
+
+# Dose reminders on real WhatsApp (plan 0015)
+
+
+def dose_sent(client, pid):
+    approved_with_checkin(client, pid)
+    client.put(f"/api/patients/{pid}/reminders", json={"mode": "whatsapp"})
+    assert client.post(f"/api/reminders/patient/{pid}/send-now").json()["status"] == "sent"
+    msgs = client.get(f"/api/messages/{pid}").json()["messages"]
+    return next(m for m in msgs if m["kind"] == "dose_reminder")["payload"]["reminder_id"]
+
+
+def dose_outcomes(client, pid):
+    return [e["outcome"] for e in client.get(f"/api/reminders/patient/{pid}").json()["events"]]
+
+
+def test_dose_button_on_whatsapp_answers_the_reminder(hook):
+    pid = register(hook)
+    rid = dose_sent(hook, pid)
+    button = {
+        "id": "wamid.d1",
+        "from": "91" + PHONE,
+        "type": "interactive",
+        "interactive": {
+            "type": "button_reply",
+            "button_reply": {"id": f"dose:{rid}:later", "title": "Baad mein"},
+        },
+    }
+    post(hook, [button])
+    assert dose_outcomes(hook, pid) == ["not_yet"]
+
+
+def test_typed_dose_answer_on_whatsapp(hook):
+    pid = register(hook)
+    dose_sent(hook, pid)
+    post(hook, [text("wamid.d2", "haan le li")])
+    assert dose_outcomes(hook, pid) == ["taken"]
+    assert "haan le li" in [m["text"] for m in replies(hook, pid)]
+
+
+def test_dose_button_for_someone_else_does_nothing(hook):
+    pid = register(hook)
+    rid = dose_sent(hook, pid)
+    register(hook, phone="9876500089")
+    button = {
+        "id": "wamid.d3",
+        "from": "919876500089",
+        "type": "interactive",
+        "interactive": {"type": "button_reply", "button_reply": {"id": f"dose:{rid}:yes"}},
+    }
+    post(hook, [button])
+    assert dose_outcomes(hook, pid) == []

@@ -5,6 +5,7 @@ import sqlite3
 from app import tenant
 from app.modules.followups import interfaces as followups
 from app.modules.messaging import interfaces as messaging
+from app.modules.reminders import interfaces as reminders
 from app.modules.shelf import interfaces as shelf
 from app.modules.visits import interfaces as visits
 from app.providers import speech, whatsapp
@@ -25,6 +26,17 @@ OK = re.compile(
     r"thik ho gaya|accha|achha|acha|ok|okay|fine|better|haan)\b"
 )
 BUTTON = re.compile(r"^checkin:(\d+):(ok|not_ok)$")
+DOSE_BUTTON = re.compile(r"^dose:(\d+):(yes|later|no)$")
+
+
+def _dose(conn, rid: int, pid: int, text: str, answer: str | None, source: str) -> bool:
+    """Answer a dose reminder (plan 0015). False if it is not this patient's, already answered,
+    or the typed words were not clear enough (then it stays open)."""
+    try:
+        out = reminders.answer_message(conn, rid, pid, text, answer, source)
+    except reminders.ReminderError:
+        return False
+    return out["heard"] is not None
 
 
 def _feeling(text: str) -> bool | None:
@@ -88,7 +100,13 @@ def _one(conn: sqlite3.Connection, m: whatsapp.Inbound) -> str:
 def _for_patient(conn: sqlite3.Connection, m: whatsapp.Inbound, p: dict) -> str:
     pid = p["id"]
     outcome = "reply"
-    if m.kind == "button":
+    dose = DOSE_BUTTON.match(m.payload or "") if m.kind == "button" else None
+    if dose:
+        if _dose(conn, int(dose.group(1)), pid, m.text or "", dose.group(2), "whatsapp_button"):
+            outcome = "dose"
+        else:
+            messaging.record_reply(conn, pid, m.text or dose.group(2), {"via": "whatsapp"})
+    elif m.kind == "button":
         hit = BUTTON.match(m.payload)
         said = m.text or ("Theek hoon" if hit and hit.group(2) == "ok" else "Abhi theek nahi")
         if hit and _answer(conn, int(hit.group(1)), hit.group(2) == "ok", said, pid):
@@ -98,6 +116,10 @@ def _for_patient(conn: sqlite3.Connection, m: whatsapp.Inbound, p: dict) -> str:
     elif m.kind in ("text", "audio"):
         voice = m.kind == "audio"
         text = _transcribe(m.media_id) if voice else m.text.strip()
+        open_dose = reminders.open_reminder(conn, pid) if text else None
+        if open_dose and _dose(conn, open_dose, pid, text, None, "whatsapp_text"):
+            _mark(conn, m, pid)
+            return "dose"
         rid = followups.open_checkin(conn, pid) if text else None
         feeling = _feeling(text) if rid else None
         if rid and feeling is not None and _answer(conn, rid, feeling, text, pid):

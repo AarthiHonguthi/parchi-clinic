@@ -81,6 +81,61 @@ def record_consent(conn: sqlite3.Connection, patient_id: int, yes: bool) -> dict
     return patient(conn, patient_id)
 
 
+REMINDER_MODES = ("none", "call", "whatsapp", "both")
+# Each dose time must stay in its part of the day, and never at night (22:30 to 05:00 IST).
+REMINDER_WINDOWS = {
+    "morning": ("05:00", "11:59"),
+    "afternoon": ("12:00", "16:59"),
+    "night": ("17:00", "22:30"),
+}
+
+
+SET_TIME = {
+    "morning": "UPDATE patient SET remind_morning = ? WHERE id = ?",
+    "afternoon": "UPDATE patient SET remind_afternoon = ? WHERE id = ?",
+    "night": "UPDATE patient SET remind_night = ? WHERE id = ?",
+}
+
+
+def _clean_times(times: dict | None) -> dict[str, str]:
+    out = {}
+    for slot, value in (times or {}).items():
+        if slot not in REMINDER_WINDOWS:
+            raise VisitError(f"unknown dose time: {slot}")
+        value = str(value or "").strip()[:5]
+        lo, hi = REMINDER_WINDOWS[slot]
+        ok = len(value) == 5 and value[2] == ":" and value.replace(":", "").isdigit()
+        if not ok or not lo <= value <= hi:
+            raise VisitError(f"{slot} reminder must be between {lo} and {hi}")
+        out[slot] = value
+    return out
+
+
+def set_reminder_mode(
+    conn: sqlite3.Connection, patient_id: int, mode: str, actor: str, times: dict | None = None
+) -> dict:
+    """How and when the patient wants dose reminders. The time of the choice is the consent
+    record. Times are IST 'HH:MM' per dose time (morning, afternoon, night)."""
+    if mode not in REMINDER_MODES:
+        raise VisitError("reminder mode must be none, call, whatsapp or both")
+    clean = _clean_times(times)
+    p = patient(conn, patient_id)
+    before = {"mode": p["reminder_mode"]} | {s: p[f"remind_{s}"] for s in clean}
+    after = {"mode": mode} | clean
+    if before != after:
+        with transaction(conn):
+            if p["reminder_mode"] != mode:
+                conn.execute(
+                    "UPDATE patient SET reminder_mode = ?, reminder_mode_at = datetime('now') "
+                    "WHERE id = ?",
+                    (mode, patient_id),
+                )
+            for slot, value in clean.items():
+                conn.execute(SET_TIME[slot], (value, patient_id))
+            audit(conn, actor, "reminder_mode", f"patient:{patient_id}", before, after)
+    return patient(conn, patient_id)
+
+
 # ---------- visits ----------
 
 ITEM_SQL = """
@@ -774,7 +829,8 @@ def stats(conn: sqlite3.Connection, doctor_id: int | None = None) -> dict:
 
 def patients_list(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
-        """SELECT p.id, p.name, p.phone, p.age, p.sex, p.consent_at,
+        """SELECT p.id, p.name, p.phone, p.age, p.sex, p.consent_at, p.language, p.reminder_mode,
+                  p.remind_morning, p.remind_afternoon, p.remind_night,
                   (SELECT COUNT(*) FROM visit v WHERE v.patient_id = p.id
                      AND v.state IN ('approved', 'given')) AS visits,
                   (SELECT MAX(COALESCE(v.approved_at, v.created_at)) FROM visit v

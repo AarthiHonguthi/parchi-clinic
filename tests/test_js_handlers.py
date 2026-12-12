@@ -16,7 +16,7 @@ def test_key_handlers_never_return_a_value():
     bad = [
         f"{f.name}:{n}"
         for f in JS.glob("*.js")
-        for n, line in enumerate(f.read_text().splitlines(), 1)
+        for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
         if KEY_HANDLER.search(line)
     ]
     assert not bad, f"key handler with an expression body: {bad}"

@@ -17,6 +17,7 @@ from app.modules.followups.router import router as followups
 from app.modules.inbox.router import router as inbox
 from app.modules.messaging.router import router as messaging
 from app.modules.referrals.router import router as referrals
+from app.modules.reminders.router import router as reminders
 from app.modules.schedule.router import router as schedule
 from app.modules.shelf.router import router as shelf
 from app.modules.stock.router import router as pharmacy
@@ -26,6 +27,7 @@ from app.providers import speech as stt
 from app.providers import voice
 from app.tenant import cid
 from app.worker import checkins, outbox
+from app.worker import reminders as reminder_worker
 
 WEB = Path(__file__).parent / "web"
 
@@ -37,8 +39,9 @@ async def lifespan(_: FastAPI):
     with db.session() as conn:
         seed.seed_if_empty(conn)
         set_demo_passwords(conn)
-    # Check-ins always run. The WhatsApp sender runs only with WA_TOKEN and WA_PHONE_NUMBER_ID set.
-    workers = [asyncio.create_task(checkins.loop())]
+    # Check-ins and dose reminders always run. The WhatsApp sender runs only with WA_TOKEN and
+    # WA_PHONE_NUMBER_ID set.
+    workers = [asyncio.create_task(checkins.loop()), asyncio.create_task(reminder_worker.loop())]
     if key_status()["whatsapp"]:
         workers.append(asyncio.create_task(outbox.loop()))
     yield
@@ -61,6 +64,7 @@ for r in (
     schedule,
     followups,
     referrals,
+    reminders,
     inbox,
 ):
     app.include_router(r)

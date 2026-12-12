@@ -25,6 +25,7 @@ PROVIDER_KEYS = {
     "speech_to_text": "SARVAM_API_KEY|GROQ_API_KEY",  # Sarvam first, Groq second
     "extraction": "GROQ_API_KEY",
     "whatsapp": "WA_TOKEN+WA_PHONE_NUMBER_ID",  # "+" means all of, "|" means any of
+    "reminder_calls": "TWILIO_ACCOUNT_SID+TWILIO_AUTH_TOKEN+TWILIO_FROM",
 }
 
 # An empty value (GROQ_LLM_MODEL= copied from .env.example) means "use the default".

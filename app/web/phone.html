@@ -16,10 +16,25 @@
         <a href="/" class="muted">← Parchi Clinic</a><span class="spacer"></span>
         <select id="who" style="width:auto;max-width:230px"></select>
       </div>
+      <button class="btn" id="enable-calls" style="width:100%;margin-bottom:10px">🔔 Enable reminder calls on this phone</button>
       <div class="device"><div class="screen">
         <div class="wa-head"><span class="avatar sm" id="clinic-av">P</span><div><b id="clinic">Clinic</b><span>WhatsApp · demo of what the patient receives</span></div></div>
         <div class="wa-chat" id="chat"></div>
         <div class="wa-compose"><input id="text" placeholder="Message"><button class="mic" id="mic" title="Reply by voice"></button></div>
+        <div class="call" id="call" hidden>
+          <div class="call-top"><span class="call-av">S</span><b id="call-name">Saathi</b><span id="call-sub">Incoming call…</span></div>
+          <div class="call-mid"><div id="call-med" class="call-med"></div><p id="call-caption" class="call-caption"></p><p id="call-heard" class="call-heard"></p></div>
+          <div class="call-answers">
+            <button data-call-answer="yes">Yes · Haan · అవును</button>
+            <button data-call-answer="later">Later · Baad mein · తర్వాత</button>
+            <button data-call-answer="no">No · Nahi · లేదు</button>
+          </div>
+          <div class="call-btns">
+            <button class="call-no" id="call-decline" title="Decline">✕</button>
+            <button class="call-yes" id="call-accept" title="Answer">✆</button>
+            <button class="call-no" id="call-hangup" title="Hang up">✕</button>
+          </div>
+        </div>
       </div></div>
     </div>
   </div>

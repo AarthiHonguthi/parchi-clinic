@@ -105,6 +105,7 @@ Every line in these tables is real output from the app on the demo shelf.
 - **AI understands, code decides, doctor approves.** The LLM only labels speakers and writes down medicine names as heard. The shelf matcher picks the medicine, and only from this clinic's shelf.
 - **The doctor approval gate is on the server.** Nothing reaches the pharmacist or the patient before it.
 - **Fixed voice-note templates.** The patient only ever hears approved fields.
+- **Reminders only if the patient chooses.** Call, WhatsApp, both or none (the default). Saathi only asks; the answers are patient-reported and never change the prescription.
 
 **Trustworthy**
 - **Stock is a ledger.** `stock_movement` is append-only. Quantity is `SUM(delta)`. No UPDATE, no DELETE.
@@ -115,7 +116,7 @@ Every line in these tables is real output from the app on the demo shelf.
 **Scalable**
 - **Modular monolith.** One FastAPI process, one SQLite file, one container. Modules talk only through `interfaces.py`, enforced by a test.
 - **Every table has `clinic_id`.** A second clinic is a data change, not a migration.
-- **Vendors at the edge.** Groq, WhatsApp and the voice live only in `app/providers/`, each with a timeout, retry budget, circuit breaker and fallback. Free tier only.
+- **Vendors at the edge.** Groq, WhatsApp, Twilio and the voice live only in `app/providers/`, each with a timeout, retry budget and fallback. Free tiers only (Twilio's free trial credit for real reminder calls).
 
 ---
 
@@ -137,7 +138,32 @@ Every line in these tables is real output from the app on the demo shelf.
 | [`app/providers`](app/providers) | Groq (speech-to-text, extraction), WhatsApp, neural voice |
 | [`app/worker`](app/worker) | Outbox sender and check-in scheduler |
 | [`migrations`](migrations) | Numbered SQL migrations |
-| [`tests`](tests) | 194 tests on a real SQLite database, no mocks of our own code |
+| [`tests`](tests) | 247 tests on a real SQLite database, no mocks of our own code |
+
+---
+
+## Medicine reminders: Saathi calls
+
+The patient chooses at the front desk: **a call**, **a WhatsApp message**, **both** (call first, WhatsApp if missed) or **none**. At each dose time (8 am, 1 pm, 8 pm) Saathi, the clinic's automatic helper, asks about every medicine due then, in the patient's language.
+
+| Saathi says (Hindi) | Patient | Saved as |
+|---|---|---|
+| *Ye safed goli, Dolo 650, khane ke baad. Kya aapne ye dawai le li?* | "haan, le li" | Taken |
+| | "baad mein le lungi" | Not yet, and Saathi repeats how to take it |
+| | "nahi" | Not taken, and Saathi repeats how to take it |
+| | (nothing clear, twice) | Not clear. Never guessed. |
+| (phone not picked up, twice, 5 min apart) | | Not answered |
+
+| Telugu | Hindi | English |
+|---|---|---|
+| అవును / వేసుకున్నాను | haan / le li | yes / took it |
+| తర్వాత / ఇంకా లేదు | baad mein / abhi nahi | later / not yet |
+| లేదు / వేసుకోలేదు | nahi / bhool gaya | no / forgot |
+
+- **The call** rings for real through a Twilio trial when `TWILIO_*` and `PUBLIC_URL` are set (answer by voice or keypad: 1 yes, 2 later, 3 no). Without them it rings on `/phone`: open it on a phone, tap **Enable reminder calls**, keep the screen on.
+- **Every sentence is fixed text** filled with approved fields, spoken in a free neural voice made before the phone is picked up. The browser voice is the fallback.
+- **The history is add-only.** At most two calls per dose time, guaranteed by the database. The doctor sees it on the patient page; the front desk sees live calls on **Reminders**.
+- Demo tip: `REMINDER_RETRY_SECONDS=20` so the second call comes after 20 seconds, not 5 minutes. **Send reminder now** starts one immediately.
 
 ---
 
