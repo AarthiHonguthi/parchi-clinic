@@ -82,12 +82,9 @@ def record_consent(conn: sqlite3.Connection, patient_id: int, yes: bool) -> dict
 
 
 REMINDER_MODES = ("none", "call", "whatsapp", "both")
-# Each dose time must stay in its part of the day, and never at night (22:30 to 05:00 IST).
-REMINDER_WINDOWS = {
-    "morning": ("05:00", "11:59"),
-    "afternoon": ("12:00", "16:59"),
-    "night": ("17:00", "22:30"),
-}
+# The patient's own times, IST. Any clock time is allowed: patients keep their own routines
+# (a 5 pm "afternoon" dose, a night-shift worker), so the compounder writes what they say.
+REMINDER_SLOTS = ("morning", "afternoon", "night")
 
 
 SET_TIME = {
@@ -100,13 +97,12 @@ SET_TIME = {
 def _clean_times(times: dict | None) -> dict[str, str]:
     out = {}
     for slot, value in (times or {}).items():
-        if slot not in REMINDER_WINDOWS:
+        if slot not in REMINDER_SLOTS:
             raise VisitError(f"unknown dose time: {slot}")
         value = str(value or "").strip()[:5]
-        lo, hi = REMINDER_WINDOWS[slot]
         ok = len(value) == 5 and value[2] == ":" and value.replace(":", "").isdigit()
-        if not ok or not lo <= value <= hi:
-            raise VisitError(f"{slot} reminder must be between {lo} and {hi}")
+        if not ok or int(value[:2]) > 23 or int(value[3:]) > 59:
+            raise VisitError(f"{slot} reminder time is not a time: use HH:MM, like 09:00")
         out[slot] = value
     return out
 

@@ -556,14 +556,24 @@ def test_chosen_times_are_used_and_changes_move_planned_reminders(client):
 
 
 @pytest.mark.parametrize(
-    "times", [{"night": "23:30"}, {"morning": "14:00"}, {"night": "9pm"}, {"lunch": "13:00"}]
+    "times", [{"night": "25:00"}, {"morning": "09:75"}, {"night": "9pm"}, {"lunch": "13:00"}]
 )
-def test_times_outside_their_part_of_the_day_are_refused(client, times):
+def test_only_real_clock_times_are_refused(client, times):
     pid = client.post(
         "/api/patients/register", json={"phone": "9876500063", "name": "Kavya"}
     ).json()["patient"]["id"]
     r = client.put(f"/api/patients/{pid}/reminders", json={"mode": "call", "times": times})
     assert r.status_code == 400
+
+
+def test_any_clock_time_is_allowed_for_any_dose(client):
+    """The patient's routine decides, not our idea of 'afternoon' (5 pm lunch, night shifts)."""
+    pid = client.post(
+        "/api/patients/register", json={"phone": "9876500064", "name": "Kavya"}
+    ).json()["patient"]["id"]
+    times = {"morning": "04:30", "afternoon": "17:00", "night": "23:45"}
+    r = client.put(f"/api/patients/{pid}/reminders", json={"mode": "call", "times": times})
+    assert r.status_code == 200, r.text
 
 
 def test_trial_webhook_without_matching_signature_needs_the_real_call_id(client, monkeypatch):
