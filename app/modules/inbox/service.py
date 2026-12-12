@@ -7,7 +7,7 @@ from app.modules.followups import interfaces as followups
 from app.modules.messaging import interfaces as messaging
 from app.modules.shelf import interfaces as shelf
 from app.modules.visits import interfaces as visits
-from app.providers import groq, whatsapp
+from app.providers import speech, whatsapp
 from app.providers.base import ProviderUnavailable
 from app.tenant import cid
 
@@ -57,7 +57,7 @@ def _transcribe(media_id: str) -> str | None:
     try:
         audio, mime = whatsapp.download_media(media_id)
         ext = "ogg" if "ogg" in mime else "m4a" if "mp4" in mime or "m4a" in mime else "audio"
-        heard = groq.transcribe(audio, f"voice.{ext}")
+        heard = speech.transcribe(audio, f"voice.{ext}")
     except ProviderUnavailable as exc:
         log.warning("voice note not transcribed: %s", exc)
         return None

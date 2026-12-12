@@ -22,7 +22,7 @@ CLINIC_ID = 1
 
 # Every provider is optional. A missing key switches that feature to its no-key fallback.
 PROVIDER_KEYS = {
-    "speech_to_text": "GROQ_API_KEY",
+    "speech_to_text": "SARVAM_API_KEY|GROQ_API_KEY",  # Sarvam first, Groq second
     "extraction": "GROQ_API_KEY",
     "whatsapp": "WA_TOKEN+WA_PHONE_NUMBER_ID",  # "+" means all of, "|" means any of
 }

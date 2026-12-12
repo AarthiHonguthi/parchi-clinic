@@ -184,3 +184,8 @@ ruff check . && ruff format --check .
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+
+### Speech-to-text: Sarvam first, Groq second
+
+Set `SARVAM_API_KEY` (free Rs 100 credits at dashboard.sarvam.ai) for better Hindi, Hinglish and Telugu. Without it, or when Sarvam fails or reaches its daily cap (`DAILY_SARVAM_LIMIT`, default 600 clips), Groq Whisper is used. `/api/health` shows `speech_provider`. See plan 0014.

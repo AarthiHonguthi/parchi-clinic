@@ -22,6 +22,7 @@ from app.modules.shelf.router import router as shelf
 from app.modules.stock.router import router as pharmacy
 from app.modules.visits import interfaces as visits_api
 from app.modules.visits.router import router as visits
+from app.providers import speech as stt
 from app.providers import voice
 from app.tenant import cid
 from app.worker import checkins, outbox
@@ -88,6 +89,7 @@ def health():
     return {
         "db": db_ok,
         "keys": key_status(),
+        "speech_provider": stt.first_choice(),
         "clinic": dict(clinic) if clinic else None,
         "staff": staff,
         "voice_speakers": {"installed": voice.installed(), "ready": voice.ready()},

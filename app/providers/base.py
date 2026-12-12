@@ -30,6 +30,7 @@ class Guard:
     open_until: float = 0.0
     day: date | None = None
     used: int = 0
+    default_cap: int | None = None  # used when cap_env is not set
     _limit_cache: dict[str, int | None] = field(default_factory=dict)
 
     def key(self) -> str:
@@ -42,6 +43,8 @@ class Guard:
         if self.day != today:
             self.day, self.used = today, 0
         limit = config.daily_limit(self.cap_env)
+        if limit is None:
+            limit = self.default_cap
         if limit is not None and self.used >= limit:
             raise ProviderUnavailable("daily limit reached")
         self.used += 1

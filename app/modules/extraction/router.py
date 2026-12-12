@@ -11,7 +11,7 @@ from app.modules.auth.interfaces import require
 from app.modules.extraction import words
 from app.modules.shelf import interfaces as shelf
 from app.modules.visits import interfaces as visits
-from app.providers import groq, voice
+from app.providers import speech, voice
 from app.providers.base import ProviderUnavailable
 
 router = APIRouter(prefix="/api/speech", tags=["speech"])
@@ -45,7 +45,8 @@ async def transcribe(
     if len(data) < 1200:
         return {"text": "", "unclear": True, "provider": "none"}
     with session() as conn:
-        names = ", ".join(shelf.names_for_hint(conn))
+        brands = shelf.names_for_hint(conn)
+    names = ", ".join(brands)
     name = audio.filename or "chunk.webm"
     whisper_hint = _hint(lang, hint, names)
     # Voiceprint and transcript run side by side.
@@ -55,7 +56,7 @@ async def transcribe(
         else None
     )
     try:
-        t = await asyncio.to_thread(groq.transcribe, data, name, whisper_hint, lang)
+        t = await asyncio.to_thread(speech.transcribe, data, name, whisper_hint, lang, brands)
     except ProviderUnavailable as exc:
         # The page falls back to the browser's own speech recognition.
         return JSONResponse(status_code=503, content={"error": str(exc)})
@@ -90,14 +91,15 @@ async def _segments(audio: UploadFile, hint: str, lang: str) -> list[dict] | JSO
     if len(data) > MAX_UPLOAD:
         return JSONResponse(status_code=413, content={"error": "Recording is over 24 MB"})
     with session() as conn:
-        names = ", ".join(shelf.names_for_hint(conn))
+        brands = shelf.names_for_hint(conn)
     try:
         return await asyncio.to_thread(
-            groq.transcribe_segments,
+            speech.transcribe_segments,
             data,
             audio.filename or "visit.wav",
-            _hint(lang, hint, names),
+            _hint(lang, hint, ", ".join(brands)),
             lang,
+            brands,
         )
     except ProviderUnavailable as exc:
         return JSONResponse(status_code=503, content={"error": str(exc)})

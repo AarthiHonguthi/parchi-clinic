@@ -10,6 +10,7 @@ services:
     # uses its fallbacks. Works on any Compose v2, unlike env_file "required: false" (v2.24+).
     environment:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
       GROQ_STT_MODEL: ${GROQ_STT_MODEL:-}
       GROQ_LLM_MODEL: ${GROQ_LLM_MODEL:-}
       HF_TOKEN: ${HF_TOKEN:-}
@@ -24,6 +25,7 @@ services:
       WA_CHECKIN_TEMPLATE: ${WA_CHECKIN_TEMPLATE:-}
       WA_CHECKIN_TEMPLATE_LANG: ${WA_CHECKIN_TEMPLATE_LANG:-}
       DAILY_STT_LIMIT: ${DAILY_STT_LIMIT:-}
+      DAILY_SARVAM_LIMIT: ${DAILY_SARVAM_LIMIT:-}
       DAILY_LLM_LIMIT: ${DAILY_LLM_LIMIT:-}
       DAILY_WA_LIMIT: ${DAILY_WA_LIMIT:-}
       DEMO_PHONE_TRISHNA: ${DEMO_PHONE_TRISHNA:-}

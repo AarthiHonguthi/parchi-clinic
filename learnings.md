@@ -126,3 +126,13 @@ comparison on real clinic recordings before the demo.
 - WhatsApp prescription is now two messages: the PDF (caption: thank-you line with the send time in IST, "bring it next time", the doctor's closing note) and the voice note as real audio. The hello_world template was dropped from this flow: a template does not open the 24-hour window, only the patient's own message does, so it was just an extra notification.
 - Free natural voice for WhatsApp audio: edge-tts (Microsoft Edge read-aloud neural voices, te-IN-ShrutiNeural / hi-IN-SwaraNeural / en-IN-NeerjaNeural), no key. It is an unofficial endpoint, so it lives in app/providers/tts.py with a timeout, 2 tries, a 60 s pause and a text fallback. Tests set VOICE_NOTE_AUDIO=off so they never reach the internet.
 - The temporary WhatsApp token from API Setup expires after about 24 hours whatever the usage (401 code 190). A system-user token with expiry "Never" avoids it.
+
+## 2026-12-12: Sarvam speech-to-text
+
+- Sarvam returns the `keyterms` list itself as the transcript for pure silence. Never send
+  silent audio with key terms, and drop any reply that is a comma list of them.
+- Key terms that share a first word (Pan 40, Pan-D) make Sarvam pick the longer one. Leave
+  look-alikes out; Sarvam spells them right unaided.
+- `codemix` mode keeps brand names and digits in English inside Devanagari Hindi; `translit`
+  spells numbers out ("six hundred and fifty"), which the matcher handles worse.
+- REST takes at most 30 s and refuses (400) rather than truncating.

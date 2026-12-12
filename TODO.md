@@ -103,3 +103,11 @@ this records what is left.
 - [ ] The /phone demo lists patients of every hospital; scope it or keep it demo-only.
 - [ ] "Referred to us": one-click register of the referred patient into this hospital.
 - [ ] Doctor can change their fee after sign-up.
+
+## 2026-12-12: Sarvam speech-to-text (plan 0014)
+
+- [x] Sarvam saaras:v4 first for clips and whole visits, Groq second, page fallback last.
+- [x] Silence and key-term-list replies never reach a draft.
+- [ ] Test with real doctor recordings (only generated voices so far); watch "Cetzine" -> "set sign".
+- [ ] Sarvam credits: Rs 100 free; top up or remove SARVAM_API_KEY after the demo.
+- [ ] Uploaded mp3/m4a whole recordings still use Groq; convert to WAV server-side to use Sarvam.
