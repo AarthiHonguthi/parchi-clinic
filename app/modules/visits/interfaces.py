@@ -1,13 +1,19 @@
 """Public surface of the visits module. Other modules import only from here."""
 
 import sqlite3
+from typing import Annotated
 
+from fastapi import Depends, HTTPException
+
+from app.db import session
+from app.modules.auth.interfaces import require
 from app.modules.visits import service
 
 __all__ = [
     "VisitError",
     "approved_waiting",
     "audit",
+    "doctor_owns_visit",
     "enqueue",
     "find_by_phone",
     "history",
@@ -55,9 +61,19 @@ def patient(conn: sqlite3.Connection, patient_id: int) -> dict:
     return service.patient(conn, patient_id)
 
 
-def enqueue(conn: sqlite3.Connection, patient_id: int) -> dict:
-    """Put a consented patient in the doctor's queue (opens its own transaction)."""
-    return service.enqueue(conn, patient_id)
+def enqueue(conn: sqlite3.Connection, patient_id: int, doctor_id: int | None = None) -> dict:
+    """Put a consented patient in the queue, for one doctor or for any (own transaction)."""
+    return service.enqueue(conn, patient_id, doctor_id)
+
+
+def doctor_owns_visit(visit_id: int, staff: Annotated[dict, Depends(require("doctor"))]) -> dict:
+    """Route dependency: a signed-in doctor, and the visit is theirs or unassigned (else 403)."""
+    with session() as conn:
+        try:
+            service.check_doctor(conn, visit_id, staff["id"])
+        except service.VisitError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    return staff
 
 
 def history(conn: sqlite3.Connection, patient_id: int, limit: int | None = None) -> list[dict]:

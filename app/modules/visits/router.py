@@ -1,9 +1,10 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.db import session
+from app.modules.auth import interfaces as auth
 from app.modules.auth.interfaces import require
 from app.modules.documents import interfaces as documents
 from app.modules.extraction import interfaces as extraction
@@ -11,6 +12,7 @@ from app.modules.followups import interfaces as followups
 from app.modules.messaging import interfaces as messaging
 from app.modules.referrals import interfaces as referrals
 from app.modules.visits import service
+from app.modules.visits.interfaces import doctor_owns_visit as own
 from app.modules.visits.service import VisitError
 
 router = APIRouter(prefix="/api", tags=["visits"])
@@ -72,7 +74,7 @@ class Correction(BaseModel):
     apply: bool = False
 
 
-@router.post("/visits/{visit_id}/correct", dependencies=[Depends(require("doctor"))])
+@router.post("/visits/{visit_id}/correct", dependencies=[Depends(own)])
 def correct(visit_id: int, body: Correction):
     """Doctor's spoken correction. apply=false shows what would change; apply=true changes it."""
     return _run(service.correct, visit_id, body.text, body.apply)
@@ -103,21 +105,56 @@ def last(patient_id: int):
     return _run(service.last_prescription, patient_id)
 
 
+class Enqueue(BaseModel):
+    doctor_id: int | None = None
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class Problem(BaseModel):
+    problem: str = Field(max_length=500)
+
+
+@router.get("/doctors", dependencies=[Depends(require())])
+def doctors():
+    with session() as conn:
+        return auth.doctors(conn)
+
+
+@router.post("/doctors/suggest", dependencies=[Depends(require("compounder"))])
+def suggest_doctors(body: Problem):
+    """The problem (AI, else keyword rules) to specializations, then this clinic's doctors who
+    have one, best match first. The compounder picks; nothing is assigned here."""
+    out = extraction.suggest_specialties(body.problem, list(auth.SPECIALIZATIONS))
+    rank = {s: i for i, s in enumerate(out["specialties"])}
+    with session() as conn:
+        everyone = auth.doctors(conn)
+    matched = sorted(
+        (d for d in everyone if d["specialization"] in rank),
+        key=lambda d: (rank[d["specialization"]], d["name"]),
+    )
+    ids = {d["id"] for d in matched}
+    return out | {"doctors": matched, "others": [d for d in everyone if d["id"] not in ids]}
+
+
 @router.post("/patients/{patient_id}/queue", dependencies=[Depends(require("compounder"))])
-def enqueue(patient_id: int):
+def enqueue(patient_id: int, body: Enqueue | None = None):
+    body = body or Enqueue()
+
     # A patient with a booked free follow-up gets the new visit linked to the old parchi.
     def run(conn, pid):
-        v = service.enqueue(conn, pid)
+        if body.doctor_id is not None and not auth.doctor(conn, body.doctor_id):
+            raise VisitError("Pick a doctor from the list", 422)
+        v = service.enqueue(conn, pid, body.doctor_id, body.reason)
         followups.on_enqueue(conn, v)
         return service.visit(conn, v["id"])
 
     return _run(run, patient_id)
 
 
-@router.get("/queue", dependencies=[Depends(require("compounder", "doctor"))])
-def queue():
+@router.get("/queue")
+def queue(staff: Annotated[dict, Depends(require("compounder", "doctor"))]):
     def run(conn):
-        rows = service.queue(conn)
+        rows = service.queue(conn, staff["id"] if staff["role"] == "doctor" else None)
         for r in rows:
             r["followup"] = followups.tag(conn, r["id"])
         return rows
@@ -125,7 +162,7 @@ def queue():
     return _run(run)
 
 
-@router.get("/visits/{visit_id}", dependencies=[Depends(require("doctor"))])
+@router.get("/visits/{visit_id}", dependencies=[Depends(own)])
 def get_visit(visit_id: int):
     def run(conn, vid):
         v = service.visit(conn, vid)
@@ -137,12 +174,12 @@ def get_visit(visit_id: int):
     return _run(run, visit_id)
 
 
-@router.post("/visits/{visit_id}/start", dependencies=[Depends(require("doctor"))])
+@router.post("/visits/{visit_id}/start", dependencies=[Depends(own)])
 def start(visit_id: int):
     return _run(service.start, visit_id)
 
 
-@router.post("/visits/{visit_id}/lines", dependencies=[Depends(require("doctor"))])
+@router.post("/visits/{visit_id}/lines", dependencies=[Depends(own)])
 def add_line(visit_id: int, body: Line):
     return _run(
         service.add_line,
@@ -156,32 +193,32 @@ def add_line(visit_id: int, body: Line):
     )
 
 
-@router.patch("/visits/{visit_id}/lines/{index}", dependencies=[Depends(require("doctor"))])
+@router.patch("/visits/{visit_id}/lines/{index}", dependencies=[Depends(own)])
 def edit_line(visit_id: int, index: int, body: LineEdit):
     return _run(service.edit_line, visit_id, index, body.text, body.speaker, body.delete)
 
 
-@router.post("/visits/{visit_id}/end", dependencies=[Depends(require("doctor"))])
+@router.post("/visits/{visit_id}/end", dependencies=[Depends(own)])
 def end(visit_id: int):
     return _run(service.end, visit_id)
 
 
-@router.post("/visits/{visit_id}/same-as-last", dependencies=[Depends(require("doctor"))])
+@router.post("/visits/{visit_id}/same-as-last", dependencies=[Depends(own)])
 def same_as_last(visit_id: int):
     return _run(service.same_as_last, visit_id)
 
 
-@router.patch("/visits/{visit_id}/items/{item_id}", dependencies=[Depends(require("doctor"))])
+@router.patch("/visits/{visit_id}/items/{item_id}", dependencies=[Depends(own)])
 def update_item(visit_id: int, item_id: int, body: ItemChange):
     return _run(service.update_item, visit_id, item_id, body.model_dump(exclude_unset=True))
 
 
-@router.delete("/visits/{visit_id}/items/{item_id}", dependencies=[Depends(require("doctor"))])
+@router.delete("/visits/{visit_id}/items/{item_id}", dependencies=[Depends(own)])
 def remove_item(visit_id: int, item_id: int):
     return _run(service.remove_item, visit_id, item_id)
 
 
-@router.post("/visits/{visit_id}/items", dependencies=[Depends(require("doctor"))])
+@router.post("/visits/{visit_id}/items", dependencies=[Depends(own)])
 def add_item(visit_id: int, body: NewItem):
     return _run(service.add_item, visit_id, body.medicine_id, body.dose, body.timing, body.days)
 
@@ -192,7 +229,7 @@ class Approve(BaseModel):
     closing_note: str | None = Field(default=None, max_length=300)  # written by the doctor
 
 
-@router.post("/visits/{visit_id}/approve", dependencies=[Depends(require("doctor"))])
+@router.post("/visits/{visit_id}/approve", dependencies=[Depends(own)])
 def approve(visit_id: int, body: Approve | None = None):
     # Approve, then schedule the course-end check-in if the doctor wants it. Both are idempotent.
     choice = body or Approve()
@@ -206,9 +243,9 @@ def approve(visit_id: int, body: Approve | None = None):
     return _run(run, visit_id)
 
 
-@router.get("/stats", dependencies=[Depends(require("compounder", "doctor"))])
-def stats():
-    return _run(service.stats)
+@router.get("/stats")
+def stats(staff: Annotated[dict, Depends(require("compounder", "doctor"))]):
+    return _run(service.stats, staff["id"] if staff["role"] == "doctor" else None)
 
 
 @router.get("/patients", dependencies=[Depends(require())])

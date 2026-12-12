@@ -111,8 +111,8 @@ function queueList(q, onClick) {
   if (!q.length) return empty("clock", "Nobody is waiting.");
   return q.map((v, n) => `<div class="item ${onClick ? "click" : ""} ${v.id === S.visitId ? "sel" : ""} ${isReal(v.name) ? "real" : ""}" data-visit="${v.id}">
     <span class="packet" style="background:#e8efff;color:#2563eb">${n + 1}</span>${avatar(v.name || v.phone, "sm")}
-    <div class="t"><b>${esc(v.name || v.phone)}</b><span class="muted">${esc([v.age, v.sex].filter(Boolean).join(" · "))} · ${esc(v.phone)}</span></div>
-    <span class="spacer"></span>${realTag(v.name)}${v.followup ? '<span class="badge green">Free follow-up</span>' : ""}${stateBadge(v.state)}</div>`).join("");
+    <div class="t"><b>${esc(v.name || v.phone)}</b><span class="muted">${esc([v.age, v.sex].filter(Boolean).join(" · "))} · ${esc(v.phone)}</span>${v.reason ? `<span class="muted reason" title="${esc(v.reason)}">${esc(v.reason)}</span>` : ""}</div>
+    <span class="spacer"></span>${realTag(v.name)}${v.doctor ? `<span class="badge">${esc(v.doctor)}</span>` : ""}${v.followup ? '<span class="badge green">Free follow-up</span>' : ""}${stateBadge(v.state)}</div>`).join("");
 }
 
 // ---------- compounder ----------
@@ -191,13 +191,67 @@ function registered(r) {
          <p class="muted">Without a yes, nothing is recorded.</p></div>`
       : `<div style="margin-top:16px"><button class="btn lg" id="c-queue">${icon("arrow")} Send to the doctor's queue</button></div>`}
   </div>`;
-  const enqueue = async () => {
-    try { await api("POST", `/api/patients/${p.id}/queue`); toast("Added to the doctor's queue"); go("register"); } catch (e) { toast(e.message); }
-  };
   if (r.needs_consent) {
-    $("#c-yes").onclick = async () => { await api("POST", `/api/patients/${p.id}/consent`, { yes: true }); enqueue(); };
+    $("#c-yes").onclick = async () => { await api("POST", `/api/patients/${p.id}/consent`, { yes: true }); chooseDoctor(p); };
     $("#c-no").onclick = () => toast("Okay. This visit will not be recorded.");
-  } else $("#c-queue").onclick = enqueue;
+  } else $("#c-queue").onclick = () => chooseDoctor(p);
+}
+
+// The compounder writes the problem; Parchi suggests the specialization (AI, else keywords) and
+// shows only the doctors who have it. The compounder picks one; the patient joins that queue.
+function chooseDoctor(p) {
+  let chosen = null;
+  const card = $("#c-result .card");
+  // The consent question (or the queue button) is done; the doctor step replaces it.
+  const step = card.querySelector("#c-yes, #c-queue");
+  if (step) step.closest('div[style*="margin-top:16px"]').outerHTML = "";
+  card.insertAdjacentHTML("beforeend", `<div id="c-doc" style="margin-top:18px;border-top:1px solid var(--line);padding-top:16px">
+    <div class="muted" style="margin-bottom:6px">${icon("check")} Consent recorded</div>
+    <label for="c-problem">What is the problem? <span class="muted">(in the patient's words is fine)</span></label>
+    <textarea id="c-problem" rows="2" placeholder="e.g. skin rash and itching for a week / bacche ko bukhar"></textarea>
+    <div style="margin-top:10px"><button class="btn" id="c-find">${icon("steth")} Find the right doctor</button></div>
+    <div id="c-docs"></div></div>`);
+  $("#c-problem").focus();
+  const opt = (d) => `<button type="button" class="doc-opt" data-doc="${d.id}">${avatar(d.name, "sm")}
+    <span class="t"><b>${esc(d.name)}</b><span class="muted">${esc(d.specialization || "Doctor")}</span></span></button>`;
+  const send = async () => {
+    try {
+      await api("POST", `/api/patients/${p.id}/queue`, { doctor_id: chosen.id, reason: $("#c-problem").value || null });
+      toast(`Sent to ${chosen.name}'s queue`);
+      go("register");
+    } catch (e) { toast(e.message); }
+  };
+  const bind = (all) => {
+    $$("#c-docs .doc-opt").forEach((b) => (b.onclick = () => {
+      chosen = all.find((d) => d.id === Number(b.dataset.doc));
+      $$("#c-docs .doc-opt").forEach((x) => x.classList.toggle("on", x === b));
+      const s = $("#c-send");
+      s.disabled = false;
+      s.innerHTML = `${icon("arrow")} Send to ${esc(chosen.name)}'s queue`;
+    }));
+  };
+  $("#c-find").onclick = async () => {
+    const problem = $("#c-problem").value.trim();
+    if (!problem) return toast("Write the patient's problem first");
+    const b = $("#c-find");
+    b.disabled = true;
+    b.textContent = "Finding...";
+    try {
+      const r = await api("POST", "/api/doctors/suggest", { problem });
+      const all = [...r.doctors, ...r.others];
+      $("#c-docs").innerHTML = `<p class="muted" style="margin:14px 0 4px">Suggested ${r.source === "ai" ? "by AI" : "by keywords"}:
+          ${r.specialties.map((x) => `<span class="spec-chip">${esc(x)}</span>`).join("")}</p>
+        ${r.doctors.length ? `<div class="doc-pick">${r.doctors.map(opt).join("")}</div>` : `<p class="muted">No doctor here has that specialization.</p>`}
+        ${r.others.length ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Other doctors (${r.others.length})</summary>
+          <div class="doc-pick">${r.others.map(opt).join("")}</div></details>` : ""}
+        <div style="margin-top:16px"><button class="btn lg" id="c-send" disabled>${icon("arrow")} Pick a doctor</button></div>`;
+      bind(all);
+      $("#c-send").onclick = send;
+    } catch (e) { toast(e.message); }
+    b.disabled = false;
+    b.innerHTML = `${icon("steth")} Find the right doctor`;
+  };
+  $("#c-problem").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#c-find").click(); } };
 }
 
 function patientRows(people) {

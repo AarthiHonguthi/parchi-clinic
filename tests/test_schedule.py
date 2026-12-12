@@ -30,7 +30,7 @@ def test_book_then_arrive_puts_patient_in_queue(client):
 
 def test_doctor_reads_but_cannot_book_and_pharmacist_cannot_see(anon):
     def sign_in(role, sid):
-        anon.post("/api/auth/login", json={"role": role, "staff_id": sid, "password": "x"})
+        anon.post("/api/auth/login", json={"role": role, "staff_id": sid, "password": "demo1234"})
 
     now = datetime.now(UTC)
     rng = f"start={now.isoformat()}&end={(now + timedelta(days=1)).isoformat()}"

@@ -30,7 +30,7 @@ Two messages, sent from a real run: the parchi PDF with a thank-you line and the
 docker compose up --build
 ```
 
-Open **http://localhost:8000** and sign in as any role. Any password works in the demo.
+Open **http://localhost:8000** and sign in with a demo account (DR-001, CMP-001, PH-001, password `demo1234`), or **Create an account** for any role. Doctors pick a specialization; at registration the compounder writes the problem and Parchi shows only the doctors who fit it.
 
 * No `.env` and no API keys needed. The screen says which keys are missing, and every feature falls back: browser speech for speech-to-text, a rule parser for extraction, the in-app patient phone at **/phone** for WhatsApp.
 * To use real providers, copy `.env.example` to `.env` and fill in the keys you have. All are free tier.

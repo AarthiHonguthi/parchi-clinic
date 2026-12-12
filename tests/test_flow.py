@@ -179,6 +179,7 @@ def test_history_and_parchi_link(client, anon):
 
 def test_compounder_cannot_open_medical_history(anon):
     anon.post(
-        "/api/auth/login", json={"role": "compounder", "staff_id": "CMP-001", "password": "x"}
+        "/api/auth/login",
+        json={"role": "compounder", "staff_id": "CMP-001", "password": "demo1234"},
     )
     assert anon.get("/api/patients/1/history").status_code == 403

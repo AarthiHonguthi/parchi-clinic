@@ -114,7 +114,7 @@ async def whole(
     return out if isinstance(out, JSONResponse) else {"segments": out}
 
 
-@router.post("/final/{visit_id}", dependencies=[Depends(require("doctor"))])
+@router.post("/final/{visit_id}", dependencies=[Depends(visits.doctor_owns_visit)])
 async def final(
     visit_id: int, audio: Annotated[UploadFile, File()], lang: Annotated[str, Form()] = "hi"
 ):

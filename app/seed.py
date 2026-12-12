@@ -83,8 +83,9 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
         )
         for s in shelf["staff"]:
             conn.execute(
-                "INSERT INTO staff (clinic_id, name, role, login) VALUES (?, ?, ?, ?)",
-                (C, s["name"], s["role"], s.get("login")),
+                "INSERT INTO staff (clinic_id, name, role, login, specialization) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (C, s["name"], s["role"], s.get("login"), s.get("specialization")),
             )
         ids: dict[str, int] = {}
         for m in shelf["medicines"]:

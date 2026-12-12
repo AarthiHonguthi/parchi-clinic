@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app import config, db, seed
 from app.config import key_status
-from app.modules.auth.interfaces import require, signed_in
+from app.modules.auth.interfaces import require, set_demo_passwords, signed_in
 from app.modules.auth.router import router as auth
 from app.modules.documents.router import router as documents
 from app.modules.extraction.router import router as speech
@@ -34,6 +34,7 @@ async def lifespan(_: FastAPI):
     voice.warm_up()
     with db.session() as conn:
         seed.seed_if_empty(conn)
+        set_demo_passwords(conn)
     # Check-ins always run. The WhatsApp sender runs only with WA_TOKEN and WA_PHONE_NUMBER_ID set.
     workers = [asyncio.create_task(checkins.loop())]
     if key_status()["whatsapp"]:
@@ -151,6 +152,11 @@ def landing():
 @app.get("/login")
 def login_page():
     return FileResponse(WEB / "login.html")
+
+
+@app.get("/signup")
+def signup_page():
+    return FileResponse(WEB / "signup.html")
 
 
 @app.get("/clinic", response_model=None)

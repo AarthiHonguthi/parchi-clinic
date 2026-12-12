@@ -2,10 +2,11 @@
 
 import sqlite3
 
-from app.modules.extraction import corrections, dose, rules, service, voices, words
+from app.modules.extraction import corrections, dose, rules, service, triage, voices, words
 from app.modules.shelf import interfaces as shelf
 
 __all__ = [
+    "suggest_specialties",
     "assign_voices",
     "live_speaker",
     "parse_correction",
@@ -46,6 +47,12 @@ def parse_correction(conn: sqlite3.Connection, text: str, rows: list[dict]) -> d
 
 def quantity(dose_code: str | None, days: int | None) -> int | None:
     return dose.quantity(dose_code, days)
+
+
+def suggest_specialties(problem: str, options: list[str]) -> dict:
+    """The patient's problem to specializations from `options`, best first (AI, else keyword
+    rules). General Physician is always included. {"specialties": [...], "source": ...}."""
+    return triage.suggest(problem, list(options))
 
 
 def spoken_phone(text: str) -> str | None:

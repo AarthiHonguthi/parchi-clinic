@@ -11,9 +11,34 @@ from fastapi import HTTPException, Request
 from app.db import session
 from app.modules.auth import service
 
-__all__ = ["ANY_STAFF", "require", "sign", "signed_in", "verify"]
+__all__ = [
+    "ANY_STAFF",
+    "SPECIALIZATIONS",
+    "doctor",
+    "doctors",
+    "require",
+    "set_demo_passwords",
+    "sign",
+    "signed_in",
+    "verify",
+]
 
 ANY_STAFF = service.ROLES
+SPECIALIZATIONS = service.SPECIALIZATIONS
+
+
+def doctors(conn) -> list[dict]:
+    """Every doctor in the clinic: id, name, login, specialization."""
+    return service.doctors(conn)
+
+
+def doctor(conn, staff_id: int) -> dict | None:
+    s = service.staff_by_id(conn, staff_id)
+    return s if s and s["role"] == "doctor" else None
+
+
+def set_demo_passwords(conn) -> None:
+    service.set_demo_passwords(conn)
 
 
 def signed_in(request: Request) -> dict | None:

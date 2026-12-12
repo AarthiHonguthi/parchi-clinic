@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
+  <title>Create account · Parchi Clinic</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="auth-page">
+  <div class="auth">
+    <div class="auth-side">
+      <a class="logo" href="/" style="padding:0"><span class="mark"><img src="/static/img/logo.svg" alt=""></span><div><b>Parchi Clinic</b><span id="clinic">Clinic dashboard</span></div></a>
+      <h1>Join your clinic.<br><span>One account per person.</span></h1>
+      <p>Create your account once. You get a staff ID, and you can sign in with it or with your phone number.</p>
+      <ul class="auth-points">
+        <li><b>Doctors</b> pick their specialization, so the front desk sends them the right patients.</li>
+        <li><b>Compounders</b> register patients and send each one to the right doctor.</li>
+        <li><b>Pharmacists</b> pack the approved parchi and keep stock right.</li>
+      </ul>
+    </div>
+    <form class="auth-card card" id="form" autocomplete="off">
+      <h2>Create account</h2>
+      <p class="muted" style="margin:4px 0 16px">Choose your role, then fill in your details.</p>
+      <div class="role-pick" id="roles"></div>
+      <label for="name">Full name</label>
+      <input id="name" placeholder="e.g. Dr. Meera Rao" required>
+      <div id="spec-wrap" hidden>
+        <label for="spec">Specialization</label>
+        <select id="spec"><option value="">Choose your specialization</option></select>
+      </div>
+      <label for="phone">Mobile number</label>
+      <input id="phone" inputmode="numeric" maxlength="14" placeholder="98765 43210" required>
+      <label for="pw">Password <span class="muted">(at least 6 characters)</span></label>
+      <div class="pw"><input id="pw" type="password" placeholder="Password" required minlength="6"><button type="button" class="icon-btn" id="show" title="Show password" aria-label="Show password" aria-pressed="false"></button></div>
+      <label for="pw2">Confirm password</label>
+      <input id="pw2" type="password" placeholder="Type it again" required>
+      <div class="auth-error" id="err" hidden></div>
+      <button class="btn lg" id="go" style="width:100%;margin-top:18px">Create account</button>
+      <p class="muted auth-switch">Already have an account? <a href="/login">Sign in</a></p>
+    </form>
+  </div>
+  <script src="/static/js/common.js"></script>
+  <script src="/static/js/signup.js"></script>
+</body>
+</html>

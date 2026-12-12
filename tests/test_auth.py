@@ -3,7 +3,7 @@
 import pytest
 
 
-def sign_in(c, role, staff_id, password="anything"):
+def sign_in(c, role, staff_id, password="demo1234"):
     return c.post(
         "/api/auth/login", json={"role": role, "staff_id": staff_id, "password": password}
     )
@@ -41,10 +41,11 @@ def test_dashboard_page_sends_strangers_to_sign_in(anon):
     assert anon.get("/clinic", follow_redirects=False).status_code == 200
 
 
-def test_sign_in_any_password_but_real_staff_and_role(anon):
+def test_sign_in_needs_the_right_password_staff_and_role(anon):
     assert sign_in(anon, "doctor", "DR-001").status_code == 200
     assert anon.get("/api/auth/me").json()["role"] == "doctor"
-    assert sign_in(anon, "doctor", "dr-001", "x").status_code == 200  # ID is case-insensitive
+    assert sign_in(anon, "doctor", "dr-001").status_code == 200  # ID is case-insensitive
+    assert sign_in(anon, "doctor", "DR-001", "anything").status_code == 401
     assert sign_in(anon, "doctor", "NOPE-1").status_code == 401
     assert sign_in(anon, "pharmacist", "DR-001").status_code == 403  # wrong role for that ID
     assert sign_in(anon, "doctor", "DR-001", "").status_code == 400

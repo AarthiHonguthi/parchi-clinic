@@ -81,3 +81,14 @@ this records what is left.
 - [ ] WhatsApp: switch to a system-user token (expiry Never) before the live demo.
 - [ ] The default English closing note repeats "Thank you for visiting" now that the PDF caption says it; reword the closing presets.
 - [ ] The in-app /phone demo still speaks with the browser voice; it could play the same neural MP3 as WhatsApp.
+
+## 2026-12-12: Sign up, real passwords, specialist doctors (plan 0012)
+
+- [x] Sign up for any role; doctors pick a specialization. Staff ID or phone + hashed password; lockout after 5 tries.
+- [x] Demo accounts DR-001 / CMP-001 / PH-001 keep working with `demo1234` (`DEMO_PASSWORD` overrides).
+- [x] Compounder writes the problem; AI (keyword fallback) suggests specializations; only matching doctors shown.
+- [x] One queue per doctor, enforced on every doctor visit route.
+- [x] Accept phone numbers typed with a leading 0 at patient registration.
+- [ ] Test the AI specialist suggestion on Render with the real Groq key (local runs used the keyword rules).
+- [ ] Schedule "Arrived" and the sample visit still go to the shared (unassigned) queue; let the booking pick a doctor.
+- [ ] Password reset (today: none). Set `SESSION_SECRET` on Render so sessions survive redeploys.

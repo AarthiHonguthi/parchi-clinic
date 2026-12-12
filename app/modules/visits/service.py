@@ -3,6 +3,7 @@ import sqlite3
 
 from app import config
 from app.db import transaction
+from app.modules.auth import interfaces as auth
 from app.modules.extraction import interfaces as extraction
 from app.modules.shelf import interfaces as shelf
 
@@ -133,7 +134,24 @@ def visit(conn: sqlite3.Connection, visit_id: int) -> dict:
     v["patient_mentioned"] = json.loads(v["patient_mentioned"])
     v["items"] = items(conn, visit_id)
     v["patient"] = patient(conn, v["patient_id"])
+    doc = auth.doctor(conn, v["doctor_id"]) if v.get("doctor_id") else None
+    v["doctor"] = (
+        {"id": doc["id"], "name": doc["name"], "specialization": doc["specialization"]}
+        if doc
+        else None
+    )
     return v
+
+
+def check_doctor(conn: sqlite3.Connection, visit_id: int, staff_id: int) -> None:
+    """A doctor may open their own visits and unassigned ones, never another doctor's."""
+    row = conn.execute(
+        "SELECT doctor_id FROM visit WHERE id = ? AND clinic_id = ?", (visit_id, C)
+    ).fetchone()
+    if not row:
+        raise VisitError("visit not found", 404)
+    if row["doctor_id"] is not None and row["doctor_id"] != staff_id:
+        raise VisitError("This patient is in another doctor's queue", 403)
 
 
 def last_prescription(
@@ -147,7 +165,12 @@ def last_prescription(
     return visit(conn, row["id"]) if row else None
 
 
-def enqueue(conn: sqlite3.Connection, patient_id: int) -> dict:
+def enqueue(
+    conn: sqlite3.Connection,
+    patient_id: int,
+    doctor_id: int | None = None,
+    reason: str | None = None,
+) -> dict:
     p = patient(conn, patient_id)
     if not p["consent_at"]:
         raise VisitError("Consent needed before this patient's visit can be recorded", 403)
@@ -159,21 +182,26 @@ def enqueue(conn: sqlite3.Connection, patient_id: int) -> dict:
         return visit(conn, open_row["id"])
     with transaction(conn):
         vid = conn.execute(
-            "INSERT INTO visit (clinic_id, patient_id) VALUES (?, ?)", (C, patient_id)
+            "INSERT INTO visit (clinic_id, patient_id, doctor_id, reason) VALUES (?, ?, ?, ?)",
+            (C, patient_id, doctor_id, (reason or "").strip() or None),
         ).lastrowid
         audit(conn, "compounder", "enqueue", f"visit:{vid}")
     return visit(conn, vid)
 
 
-def queue(conn: sqlite3.Connection) -> list[dict]:
+def queue(conn: sqlite3.Connection, doctor_id: int | None = None) -> list[dict]:
+    """Everyone waiting; with doctor_id, that doctor's patients and the unassigned ones."""
     rows = conn.execute(
-        """SELECT v.id, v.state, v.created_at, p.id AS patient_id, p.name, p.phone, p.age, p.sex
+        """SELECT v.id, v.state, v.created_at, v.doctor_id, v.reason,
+                  p.id AS patient_id, p.name, p.phone, p.age, p.sex
            FROM visit v JOIN patient p ON p.id = v.patient_id
            WHERE v.clinic_id = ? AND v.state IN ('queued', 'recording', 'draft')
+             AND (? IS NULL OR v.doctor_id IS NULL OR v.doctor_id = ?)
            ORDER BY v.created_at, v.id""",
-        (C,),
+        (C, doctor_id, doctor_id),
     ).fetchall()
-    return [dict(r) for r in rows]
+    names = {d["id"]: d["name"] for d in auth.doctors(conn)}
+    return [dict(r) | {"doctor": names.get(r["doctor_id"])} for r in rows]
 
 
 def _raw_lines(conn: sqlite3.Connection, visit_id: int) -> list[dict]:
@@ -664,9 +692,11 @@ def link_followup(conn: sqlite3.Connection, visit_id: int, parent_visit_id: int)
     audit(conn, "compounder", "followup", f"visit:{visit_id}", after={"of": parent_visit_id})
 
 
-def stats(conn: sqlite3.Connection) -> dict:
-    def one(sql: str) -> int:
-        return conn.execute(sql).fetchone()[0]
+def stats(conn: sqlite3.Connection, doctor_id: int | None = None) -> dict:
+    """Clinic counts. For a doctor, the queue counts cover their own and unassigned visits."""
+
+    def one(sql: str, *args) -> int:
+        return conn.execute(sql, args).fetchone()[0]
 
     drafted = one(
         """SELECT COUNT(*) FROM rx_item r JOIN visit v ON v.id = r.visit_id
@@ -679,9 +709,24 @@ def stats(conn: sqlite3.Connection) -> dict:
     )
     rate = round(100 * changed / (drafted + changed), 1) if drafted + changed else None
     return {
-        "waiting": one("SELECT COUNT(*) FROM visit WHERE state = 'queued'"),
-        "in_consultation": one("SELECT COUNT(*) FROM visit WHERE state IN ('recording', 'draft')"),
-        "approved_today": one("SELECT COUNT(*) FROM visit WHERE date(approved_at) = date('now')"),
+        "waiting": one(
+            "SELECT COUNT(*) FROM visit WHERE state = 'queued' "
+            "AND (? IS NULL OR doctor_id IS NULL OR doctor_id = ?)",
+            doctor_id,
+            doctor_id,
+        ),
+        "in_consultation": one(
+            "SELECT COUNT(*) FROM visit WHERE state IN ('recording', 'draft') "
+            "AND (? IS NULL OR doctor_id IS NULL OR doctor_id = ?)",
+            doctor_id,
+            doctor_id,
+        ),
+        "approved_today": one(
+            "SELECT COUNT(*) FROM visit WHERE date(approved_at) = date('now') "
+            "AND (? IS NULL OR doctor_id IS NULL OR doctor_id = ?)",
+            doctor_id,
+            doctor_id,
+        ),
         "given_today": one("SELECT COUNT(*) FROM visit WHERE date(given_at) = date('now')"),
         "registered_today": one(
             "SELECT COUNT(*) FROM patient WHERE date(created_at) = date('now')"

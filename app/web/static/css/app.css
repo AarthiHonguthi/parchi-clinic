@@ -593,3 +593,18 @@ tr.real td:first-child { box-shadow: inset 3px 0 0 #2ab3c8; }
 /* Staff card: role and ID stay on one line. */
 .who .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 .who > div { min-width: 0; }
+
+/* Sign up (plan 0012) */
+.auth-switch { text-align: center; margin: 16px 0 0; }
+.auth-switch a { color: var(--brand); font-weight: 600; }
+.auth-ok { margin-top: 12px; background: var(--brand-soft); color: var(--brand-ink); border-radius: 10px; padding: 9px 12px; font-size: 13.5px; font-weight: 600; }
+.doc-pick { display: grid; gap: 8px; margin-top: 10px; }
+.doc-opt { display: flex; align-items: center; gap: 10px; border: 1.5px solid var(--line); background: #fff; border-radius: 12px; padding: 10px 12px; cursor: pointer; text-align: left; font: inherit; }
+.doc-opt:hover { border-color: var(--brand-2); }
+.doc-opt.on { border-color: var(--brand); background: var(--brand-soft); box-shadow: 0 0 0 3px var(--ring)55; }
+.doc-opt .t { display: grid; }
+.spec-chip { display: inline-block; margin: 2px 4px 0 0; padding: 2px 9px; border-radius: 99px; background: var(--brand-soft); color: var(--brand-ink); font-size: 12px; font-weight: 600; }
+#c-doc textarea { width: 100%; font: inherit; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; resize: vertical; }
+.g-main > * { min-width: 0; }
+.item .t { min-width: 0; }
+.item .t .reason { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }

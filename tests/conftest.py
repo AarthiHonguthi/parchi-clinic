@@ -9,7 +9,7 @@ STAFF_IDS = {"doctor": "DR-001", "compounder": "CMP-001", "pharmacist": "PH-001"
 # sign-in endpoint and the real role checks; this only saves switching roles by hand.
 ROLE_FOR = [
     (
-        r"^/api/patients/register|^/api/patients/\d+/(consent|queue)$|^/api/speech/phone",
+        r"^/api/patients/register|^/api/doctors/suggest|^/api/patients/\d+/(consent|queue)$|^/api/speech/phone",
         "compounder",
     ),
     (r"^/api/pharmacy/|^/api/shelf/ledger", "pharmacist"),
@@ -27,7 +27,7 @@ class StaffClient(TestClient):
         r = super().request(
             "POST",
             "/api/auth/login",
-            json={"role": role, "staff_id": STAFF_IDS[role], "password": "demo"},
+            json={"role": role, "staff_id": STAFF_IDS[role], "password": "demo1234"},
         )
         assert r.status_code == 200, r.text
         self.role = role
