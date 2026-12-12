@@ -108,12 +108,13 @@ async function markReal() {
   REAL_NAMES = new Set((await loadReal()).map((x) => x.patient.toLowerCase()));
 }
 
-function queueList(q, onClick) {
+// plain: just the waiting patients, no doctor or state pills (the doctor's own consult screen).
+function queueList(q, onClick, plain = false) {
   if (!q.length) return empty("clock", "Nobody is waiting.");
   return q.map((v, n) => `<div class="item ${onClick ? "click" : ""} ${v.id === S.visitId ? "sel" : ""} ${isReal(v.name) ? "real" : ""}" data-visit="${v.id}">
     <span class="packet" style="background:#e8efff;color:#2563eb">${n + 1}</span>${avatar(v.name || v.phone, "sm")}
     <div class="t"><b>${esc(v.name || v.phone)}</b><span class="muted">${esc([v.age, v.sex].filter(Boolean).join(" · "))} · ${esc(v.phone)}</span>${v.reason ? `<span class="muted reason" title="${esc(v.reason)}">${esc(v.reason)}</span>` : ""}</div>
-    <span class="spacer"></span>${realTag(v.name)}${v.doctor ? `<span class="badge">${esc(v.doctor)}</span>` : ""}${v.followup ? '<span class="badge green">Free follow-up</span>' : ""}${stateBadge(v.state)}</div>`).join("");
+    <span class="spacer"></span>${plain ? "" : `${realTag(v.name)}${v.doctor ? `<span class="badge">${esc(v.doctor)}</span>` : ""}${v.followup ? '<span class="badge green">Free follow-up</span>' : ""}${stateBadge(v.state)}`}</div>`).join("");
 }
 
 // ---------- compounder ----------
@@ -157,7 +158,7 @@ async function registerPage() {
           <div><label>Sex</label><select id="c-sex"><option></option><option>F</option><option>M</option><option>Other</option></select></div>
         </div>
         <label style="margin-top:12px">Patient's language <span class="muted">(voice note and messages)</span></label>
-        <select id="c-lang"><option value="hi">Hindi</option><option value="te">Telugu</option><option value="kn">Kannada (English for now)</option><option value="en">English</option></select>
+        <select id="c-lang"><option value="hi">Hindi</option><option value="te">Telugu</option><option value="en">English</option></select>
         <label style="margin-top:12px">Medicine reminders <span class="muted">(ask: "How should we remind you to take your medicine?")</span></label>
         <select id="c-remind">${REMIND_OPTIONS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
         <div id="c-times" hidden style="margin-top:10px">
@@ -576,8 +577,9 @@ async function doctorHome() {
 
 async function consultPage() {
   const [q] = await Promise.all([api("GET", "/api/queue"), markReal()]);
-  counts({ consult: q.length });
-  if (!S.visitId && q.length) S.visitId = q[0].id;
+  const waiting = q.filter((x) => x.state === "queued");
+  counts({ consult: waiting.length });
+  if (!S.visitId && waiting.length) S.visitId = waiting[0].id;
   if (!S.visitId) { view().innerHTML = `<div class="card">${empty("steth", "No one is waiting. New patients appear here once the compounder registers them.")}</div>`; return; }
   let v;
   try { v = await api("GET", `/api/visits/${S.visitId}`); } catch { S.visitId = null; return consultPage(); }
@@ -595,7 +597,7 @@ async function consultPage() {
       ${v.followup ? followupCard(v.followup) : ""}
       ${replies.length ? `<div class="card"><div class="card-h">${icon("message")}<h2>Patient replies</h2></div>${replies.map((m) => `<div class="item"><div class="t"><b>${esc(m.text)}</b><span class="muted">${when(m.created_at)}</span></div></div>`).join("")}</div>` : ""}
       ${referCard(v)}
-      <div class="card"><div class="card-h"><h2>Queue</h2></div>${queueList(q, true)}</div>
+      <div class="card"><div class="card-h"><h2>Queue</h2><span class="badge blue">${waiting.length}</span></div>${queueList(waiting, true, true)}</div>
     </div>
     <div id="c-main"></div>
   </div>`;

@@ -1,16 +1,18 @@
-"""The WhatsApp voice note as real audio, in a natural Indian voice.
+"""The WhatsApp voice note and Saathi's call, as real audio, in a natural Indian voice.
 
-Uses the free neural read-aloud voices behind Microsoft Edge (the edge-tts package): no key, no
-cost. The words are always the fixed template filled with approved fields (rule 10); this only
-turns them into sound. Any failure raises ProviderUnavailable and the worker sends the same words
-as a text message instead. VOICE_NOTE_AUDIO=off turns it off.
+First choice: Sarvam Bulbul (app/providers/sarvam.py), when SARVAM_API_KEY is set and
+SAATHI_VOICE is not "edge". Fallback: the free neural read-aloud voices behind Microsoft Edge
+(the edge-tts package), no key, no cost. The words are always the fixed template filled with
+approved fields (rule 10); this only turns them into sound. Any failure raises
+ProviderUnavailable and the worker sends the same words as a text message instead.
+VOICE_NOTE_AUDIO=off turns it off.
 """
 
 import asyncio
 import time
 
 from app import config
-from app.providers import hindi_voice
+from app.providers import hindi_voice, sarvam
 from app.providers.base import ProviderUnavailable
 
 VOICES = {"te": "te-IN-ShrutiNeural", "hi": "hi-IN-SwaraNeural", "en": "en-IN-NeerjaNeural"}
@@ -51,6 +53,11 @@ def speak(text: str, lang: str | None) -> bytes:
         raise ProviderUnavailable("voice audio paused after repeated failures")
     if (lang or "")[:2].lower() == "hi":
         text = hindi_voice.spoken(text)  # Roman Hindi read with English sounds otherwise
+    if (config.env("SAATHI_VOICE") or "sarvam").lower() == "sarvam":
+        try:
+            return sarvam.speak(text, lang)  # natural Indian voice when the key is set
+        except ProviderUnavailable:
+            pass  # no key, cap reached or an error: the free voice below
     error = "voice audio failed"
     for _ in range(TRIES):
         try:

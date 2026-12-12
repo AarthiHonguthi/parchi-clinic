@@ -75,10 +75,10 @@ def test_fallback_without_key_stays_unclear(monkeypatch):
 def test_lines_are_fixed_and_filled():
     med = "Ye safed goli, Azithral 500, khane ke baad."
     greet = lines.say("greet", "hi", 0, name="Lakshmi", clinic="Sai Clinic", slot="Subah")
-    assert greet.startswith("Namaste Lakshmi ji. Main Saathi hoon, Sai Clinic")
-    assert lines.say("ask", "hi", 0, med=med).startswith(med)
+    assert greet.startswith("Namaste Lakshmi ji, main Sai Clinic se Saathi bol rahi hoon.")
+    assert lines.say("ask", "hi", 0, drug="Azithral 500") == "Azithral 500 le li?"
     assert lines.say("yes", "te", 0) == "చాలా మంచిది."
-    assert med in lines.say("no", "en", 1, med=med)
+    assert med in lines.say("no", "en", 0, med=med)
     # Same seed, same words: the call never changes between runs.
     assert lines.say("bye", "te", 7) == lines.say("bye", "te", 7)
 
@@ -221,58 +221,57 @@ def outcomes(client, pid):
     return {e["medicine"]: e["outcome"] for e in h["events"]}
 
 
-def test_call_answer_is_read_back_and_saved_only_after_yes(client):
+def test_clear_answer_is_saved_at_once_without_asking_again(client):
+    """12 Dec phone test: after a clear 'haan le li' Saathi must not read it back and ask
+    'sahi hai?'. She thanks the patient and the call ends."""
     pid, _ = approved(client)
     call, first = ring_and_pick_up(client, pid)
     assert call["caller"].startswith("Saathi") and call["lang"] == "hi"
     assert first["lines"][0]["text"].startswith("Namaste Lakshmi ji")
     assert "Dolo" in first["lines"][1]["text"]
     cid = call["call_id"]
-    out = say_(client, cid, "haan le li")
-    assert out["done"] is False and out["phase"] == "confirm"
-    assert [x["text"] for x in out["lines"]][0] == "Dolo 650 le li."  # read back
-    assert outcomes(client, pid) == {}  # nothing saved before the patient says it is right
-    out = say_(client, cid, "haan sahi hai na")  # the Hindi tag "na" is not a no
+    out = say_(client, cid, "haan le li na")  # the Hindi tag "na" is not a no
     assert out["done"] is True
+    said = [x["text"] for x in out["lines"]]
+    assert said[0].startswith(("Bahut achha", "Bahut badhiya", "Shabaash"))
+    assert "sahi" not in " ".join(said).lower()
     h = client.get(f"/api/reminders/patient/{pid}").json()
     assert [e["outcome"] for e in h["events"]] == ["taken"]
-    assert h["events"][0]["said_text"] == "haan le li"
+    assert h["events"][0]["said_text"] == "haan le li na"
     assert attempts(pid) == [(1, "ended")]  # answered: no second call
     sweep_at(1000)
     assert attempts(pid) == [(1, "ended")]
 
 
-def test_two_medicines_in_one_sentence_then_a_correction(client):
+def test_two_medicines_in_one_sentence(client):
     pid, _ = approved(client, phone="9876500048", two=True)
     call, first = ring_and_pick_up(client, pid)
     assert "Dolo" in first["lines"][1]["text"] and "Pan 40" in first["lines"][1]["text"]
+    assert first["lines"][1]["text"] == "Dolo 650 aur Pan 40. Ye dawaiyan le li?"  # short
     cid = call["call_id"]
     out = say_(client, cid, "dolo le li, pan baad mein")
-    said = " ".join(x["text"] for x in out["lines"])
-    assert "Dolo 650 le li." in said and "Pan 40 baad mein." in said
-    out = say_(client, cid, "nahi, pan bhi le li")  # correction while being read back
-    said = " ".join(x["text"] for x in out["lines"])
-    assert "Pan 40 le li." in said and out["done"] is False
-    assert outcomes(client, pid) == {}
-    out = say_(client, cid, "haan")
     assert out["done"] is True
-    assert outcomes(client, pid) == {"Dolo 650": "taken", "Pan 40": "taken"}
+    said = " ".join(x["text"] for x in out["lines"])
+    assert "Dolo 650 le li, achha." in said  # a word for the one taken
+    assert "Pan 40" in said and "bhooliyega" in said  # gentle reminder
+    assert outcomes(client, pid) == {"Dolo 650": "taken", "Pan 40": "not_yet"}
 
 
-def test_short_answer_covers_all_and_wrong_starts_over(client):
+def test_short_answer_covers_all_medicines(client):
     pid, _ = approved(client, phone="9876500049", two=True)
     call, _ = ring_and_pick_up(client, pid)
-    cid = call["call_id"]
-    out = say_(client, cid, "haan")  # short, no name: every medicine
-    assert out["phase"] == "confirm"
-    out = say_(client, cid, "galat")  # wrong: ask again from the start
-    assert out["phase"] == "ask" and out["lines"][0]["text"].startswith("Theek hai, phir se")
-    out = say_(client, cid, "sab baad mein lungi")
-    assert out["phase"] == "confirm"
-    out = say_(client, cid, answer="yes")  # the Right button
+    out = say_(client, call["call_id"], "sab baad mein lungi")
     assert out["done"] is True
     assert outcomes(client, pid) == {"Dolo 650": "not_yet", "Pan 40": "not_yet"}
     assert "Dolo" in " ".join(x["text"] for x in out["lines"])  # repeats how to take it
+
+
+def test_keypad_or_button_answer_ends_the_call(client):
+    pid, _ = approved(client, phone="9876500051", two=True)
+    call, _ = ring_and_pick_up(client, pid)
+    out = say_(client, call["call_id"], answer="yes")
+    assert out["done"] is True
+    assert outcomes(client, pid) == {"Dolo 650": "taken", "Pan 40": "taken"}
 
 
 def test_one_medicine_named_asks_about_the_other(client):
@@ -280,11 +279,12 @@ def test_one_medicine_named_asks_about_the_other(client):
     call, _ = ring_and_pick_up(client, pid)
     cid = call["call_id"]
     out = say_(client, cid, "dolo le li")
-    assert out["phase"] == "ask" and "Pan 40" in out["lines"][0]["text"]
+    assert out["done"] is False and "Pan 40" in out["lines"][0]["text"]
     assert out["medicines"][0]["outcome"] == "taken" and out["medicines"][1]["outcome"] is None
     out = say_(client, cid, "nahi")
-    assert out["phase"] == "confirm"
-    say_(client, cid, "haan")
+    assert out["done"] is True
+    said = " ".join(x["text"] for x in out["lines"])
+    assert said.count("Koi baat nahi") == 1 and "aage badhte" not in said
     assert outcomes(client, pid) == {"Dolo 650": "taken", "Pan 40": "not_taken"}
 
 
@@ -294,23 +294,35 @@ def test_agent_asks_once_more_then_marks_unclear():
     assert out["say"] == [("again", None), ("ask_all", None)] and out["record"] is None
     out = agent.step(out["state"], 1, {})
     assert out["record"] == {0: "unclear"} and out["done"] is True
+    assert out["say"] == [("skip", None), ("bye", None)]
 
 
-def test_agent_gives_up_after_three_read_backs_without_a_yes():
+def test_agent_keeps_clear_answers_when_the_rest_stays_unclear():
+    state, _ = agent.opening(2)
+    out = agent.step(state, 2, {"items": {0: "yes"}})
+    assert out["say"] == [("ask_some", [1])]
+    out = agent.step(out["state"], 2, {})
+    out = agent.step(out["state"], 2, {})
+    assert out["done"] is True and out["record"] == {0: "taken", 1: "unclear"}
+    assert out["say"] == [("said_taken", 0), ("skip", None), ("bye", None)]
+
+
+def test_a_question_is_explained_never_recorded():
+    """'kaunsi dawai?' is not an answer: Saathi says it again and nothing is saved."""
     state, _ = agent.opening(1)
-    out = agent.step(state, 1, {"items": {0: "yes"}})
-    for answer in ("no", "later", "yes"):  # keeps correcting itself
-        assert out["done"] is False
-        out = agent.step(out["state"], 1, {"items": {0: answer}})
-    assert out["done"] is True and out["record"] == {0: "unclear"}  # never guessed
+    out = agent.step(state, 1, {"items": {}, "question": True})
+    assert out["say"] == [("explain", None), ("ask_all", None)] and out["record"] is None
+    assert out["state"]["tries"] == 0  # asking is not a failed answer
+    out = agent.step(out["state"], 1, {"items": {0: "yes"}})
+    assert out["done"] is True and out["record"] == {0: "taken"}
 
 
 def test_understanding_without_a_key(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     names = ["Crocin 500", "Aspirin 325"]
 
-    def heard(text, phase="ask"):
-        return intents.understand(text, names, [0, 1], phase)
+    def heard(text):
+        return intents.understand(text, names, [0, 1])
 
     assert heard("crocin aur aspirin le li")["items"] == {0: "yes", 1: "yes"}
     assert heard("crocin li, aspirin baad mein")["items"] == {0: "yes", 1: "later"}
@@ -319,8 +331,6 @@ def test_understanding_without_a_key(monkeypatch):
     assert heard("rendu vesukunnanu")["items"] == {0: "yes", 1: "yes"}
     # A long sentence with no medicine named and no "all": not read, asked again.
     assert heard("ek li thi subah mein phir dopahar ko yaad nahi")["items"] == {}
-    assert heard("sahi hai", "confirm") == {"items": {}, "confirm": "yes"}
-    assert heard("తప్పు", "confirm") == {"items": {}, "confirm": "no"}
     assert heard("hello?")["items"] == {}
 
 
@@ -341,9 +351,12 @@ def test_missed_call_rings_once_more_after_the_gap_then_not_answered(client, mon
     assert attempts(pid) == [(1, "no_answer"), (2, "no_answer")]
     h = client.get(f"/api/reminders/patient/{pid}").json()
     assert [e["outcome"] for e in h["events"]] == ["not_answered"]
+    first = h["events"][0]["reminder_id"]
     for s in (2000, 4000, 9000):  # never a third call, however often the worker runs
         sweep_at(s)
-    assert len(attempts(pid)) == 2
+    with db.session() as conn:  # only this reminder: a later dose time may ring on its own
+        n = conn.execute("SELECT COUNT(*) FROM call_attempt WHERE reminder_id = ?", (first,))
+        assert n.fetchone()[0] == 2
 
 
 def test_declined_call_counts_as_missed(client, monkeypatch):
@@ -465,9 +478,7 @@ def test_real_call_answered_with_keypad(client, monkeypatch):
     assert f"{PUBLIC}/api/voice/{cid}/listen" in r.text
     assert "3 dabaiye" not in r.text  # speech first, no keypad menu
     r = signed(client, f"/api/voice/{cid}/listen", {"CallSid": "CA1", "Digits": "2"})
-    assert "Dolo 650 baad mein." in r.text and "<Gather" in r.text  # read back
-    r = signed(client, f"/api/voice/{cid}/listen", {"CallSid": "CA1", "Digits": "1"})
-    assert "<Hangup/>" in r.text
+    assert "Dolo" in r.text and "<Hangup/>" in r.text  # later: a gentle reminder, then bye
     h = client.get(f"/api/reminders/patient/{pid}").json()
     assert [e["outcome"] for e in h["events"]] == ["not_yet"]
     signed(client, f"/api/voice/{cid}/status", {"CallSid": "CA1", "CallStatus": "completed"})
@@ -484,9 +495,7 @@ def test_real_call_speech_answer_and_silence(client, monkeypatch):
     assert any(x in r.text.lower() for x in again) and "<Gather" in r.text  # asks once more
     assert "3 dabaiye" in r.text  # now the keypad is offered too
     r = signed(client, f"/api/voice/{cid}/listen", {"CallSid": "CA1", "SpeechResult": "हाँ"})
-    assert "Dolo 650 le li." in r.text
-    r = signed(client, f"/api/voice/{cid}/listen", {"CallSid": "CA1", "SpeechResult": "सही है"})
-    assert "<Hangup/>" in r.text
+    assert "<Hangup/>" in r.text  # a clear answer: no read-back, no second question
     h = client.get(f"/api/reminders/patient/{pid}").json()
     assert [e["outcome"] for e in h["events"]] == ["taken"]
 

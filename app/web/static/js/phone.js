@@ -180,14 +180,9 @@ function showCall(state) {
 const HEARD = { taken: "✓", not_yet: "later", not_taken: "✕", unclear: "?" };
 
 function showMed(t) {
-  // Each medicine with what Saathi has understood so far. Nothing is saved until "Right".
+  // Each medicine with what Saathi has understood so far.
   $("#call-med").innerHTML = (t.medicines || []).map((m) =>
     `<div><span class="dot" style="background:${esc(m.hex || "#ccc")}"></span>${esc(m.brand)} <span class="muted">${esc(HEARD[m.outcome] || "")}</span></div>`).join("");
-  const confirm = t.phase === "confirm";
-  const [yes, later, no] = $$("[data-call-answer]");
-  yes.textContent = confirm ? "Right · Sahi · సరే" : "Yes · Haan · అవును";
-  no.textContent = confirm ? "Wrong · Galat · తప్పు" : "No · Nahi · లేదు";
-  later.hidden = confirm;
 }
 
 async function turn(t) {

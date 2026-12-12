@@ -172,7 +172,9 @@ def twiml(
     inputs = "dtmf speech" if lang in speech_langs() else "dtmf"
     speech = ""
     if "speech" in inputs:
-        speech = f' language="{SPEECH_LANG[lang]}" speechTimeout="auto"'
+        # 1 s of silence ends the turn. "auto" waited several seconds after a short "haan",
+        # and the patient thought the call had hung (12 Dec test call).
+        speech = f' language="{SPEECH_LANG[lang]}" speechTimeout="1"'
         words = ", ".join(h for h in (hints or []) if h)
         if words:
             speech += f' hints="{escape(words, {chr(34): "&quot;"})}"'

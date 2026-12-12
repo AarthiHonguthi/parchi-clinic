@@ -27,8 +27,9 @@ to make something pass. Fix the code instead, or raise the conflict explicitly.
    the main screen. Every provider has a no-key fallback and `/api/health` reports which keys
    are missing so the UI can say "key not set".
 7. **Vendor isolation.** Groq, Sarvam, WhatsApp and Twilio calls live only in `app/providers/`.
-   No paid services: Groq free tier, and Sarvam (speech-to-text) only on its free credits under
-   a daily cap (`DAILY_SARVAM_LIMIT`, default 600 clips), with Groq taking over past it. One
+   No paid services: Groq free tier, and Sarvam (speech-to-text, and Saathi's Bulbul voice) only on
+   its free credits under daily caps (`DAILY_SARVAM_LIMIT`, `DAILY_SARVAM_TTS_LIMIT`), with Groq
+   and the free edge-tts voice taking over past them. One
    agreed exception (12 Dec 2026): Twilio's free trial credit (no card) for real reminder calls
    to verified numbers, with the in-browser call as fallback.
    Each provider has a timeout, a retry budget and a fallback. Modules never import an HTTP

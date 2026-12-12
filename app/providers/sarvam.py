@@ -5,6 +5,7 @@ One REST call takes at most 30 seconds of audio; longer audio is refused with a 
 so a long recording goes to Groq. Audio stays in memory and is never stored.
 """
 
+import base64
 import io
 import json
 import re
@@ -123,6 +124,62 @@ def transcribe(
     if is_term_list(text, terms):
         text = ""
     return Transcript(text, not text, "sarvam")
+
+
+# ---------- Saathi's voice: Sarvam Bulbul text-to-speech ----------
+# Natural Indian voices for the reminder call and the WhatsApp voice note. The words are still
+# the fixed templates (rule 10); this only voices them. No key, over the daily cap or any error:
+# app/providers/tts.py falls back to the free edge-tts voice.
+
+TTS_URL = "https://api.sarvam.ai/text-to-speech"
+TTS_MODEL = "bulbul:v3"  # bulbul:v2 was retired (400 "deprecated", 12 Dec 2026)
+DEFAULT_SPEAKER = "priya"  # female; SARVAM_VOICE picks another v3 voice (kavya, ritu, ...)
+TTS_MAX_CHARS = 1500
+# One call is ~15 sentences. 400 sentences a day is plenty for a clinic demo.
+DEFAULT_DAILY_TTS_CAP = 400
+_tts = Guard(
+    "sarvam-tts", "SARVAM_API_KEY", "DAILY_SARVAM_TTS_LIMIT", default_cap=DEFAULT_DAILY_TTS_CAP
+)
+
+
+def tts_body(text: str, lang: str | None) -> dict:
+    """The request for one sentence, in the patient's language, as MP3 (Twilio and WhatsApp
+    both play MP3; WhatsApp does not take WAV)."""
+    return {
+        "text": text,
+        "target_language_code": LANG_CODES.get((lang or "hi")[:2].lower(), "hi-IN"),
+        "speaker": config.env("SARVAM_VOICE") or DEFAULT_SPEAKER,
+        "model": TTS_MODEL,
+        "pace": 0.95,  # a touch slower for older patients
+        "output_audio_codec": "mp3",
+    }
+
+
+def speak(text: str, lang: str | None) -> bytes:
+    """MP3 bytes. Raises ProviderUnavailable (no key, cap reached, too long, any error)."""
+    if len(text) > TTS_MAX_CHARS:
+        raise ProviderUnavailable("too long for one Sarvam request")
+    key = _tts.key()
+    try:
+        resp = httpx.post(
+            TTS_URL,
+            headers={"api-subscription-key": key},
+            json=tts_body(text, lang),
+            timeout=15,
+        )
+    except httpx.HTTPError as exc:
+        _tts.failed()
+        raise ProviderUnavailable(f"voice failed: {exc}") from exc
+    if resp.status_code != 200:
+        _tts.failed()  # 402 no credits, 403 bad key, 429 busy, 5xx: edge-tts takes over
+        raise ProviderUnavailable(f"voice failed: HTTP {resp.status_code}")
+    try:
+        audio = base64.b64decode(resp.json()["audios"][0])
+    except (KeyError, IndexError, ValueError, TypeError) as exc:
+        _tts.failed()
+        raise ProviderUnavailable("voice failed: unexpected reply") from exc
+    _tts.ok()
+    return audio
 
 
 # A whole visit (Done conversation) is cut into pieces under the 30-second limit. Each cut is at

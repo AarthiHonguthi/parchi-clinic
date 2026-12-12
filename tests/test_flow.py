@@ -67,6 +67,14 @@ def test_full_visit_no_keys(client):
         json={"medicine_id": pan40["medicine_id"], "days": 7},
     )
     assert client.post(f"/api/visits/{vid}/approve").json()["state"] == "approved"
+    client.post(f"/api/visits/{vid}/approve")  # double tap: nothing is sent twice
+
+    # The doctor's approval sends the parchi: PDF and voice note, before the pharmacist acts.
+    msgs = client.get(f"/api/messages/{pid}").json()["messages"]
+    assert [m["kind"] for m in msgs].count("pdf") == 1
+    voice = next(m for m in msgs if m["kind"] == "voice")
+    assert "Dolo 650, subah aur raat, khane ke baad, paanch din" in voice["text"]
+    assert "Combiflam" not in voice["text"]
 
     give = client.post(f"/api/pharmacy/{vid}/give", json={"request_id": "r-1"}).json()
     lines = {ln["brand"]: ln for ln in give["bill"]["lines"]}
@@ -80,10 +88,8 @@ def test_full_visit_no_keys(client):
     dolo = next(m for m in client.get("/api/shelf").json() if m["brand"] == "Dolo 650")
     assert dolo["stock"] == 110
 
-    msgs = client.get(f"/api/messages/{pid}").json()["messages"]
-    voice = next(m for m in msgs if m["kind"] == "voice")
-    assert "Dolo 650, subah aur raat, khane ke baad, paanch din" in voice["text"]
-    assert "Combiflam" not in voice["text"]
+    after = client.get(f"/api/messages/{pid}").json()["messages"]
+    assert len(after) == len(msgs)  # giving the medicines sends nothing new
 
 
 def test_red_row_for_medicine_not_on_shelf(client):
@@ -159,7 +165,7 @@ def test_final_transcript_keeps_voice_hints_from_live_clips(client):
 
 
 def test_history_and_parchi_link(client, anon):
-    # Farida's approved visit (seed) is given, so the patient gets a parchi link.
+    # Farida's approved visit (seed) is given; the patient's parchi link works.
     packing = client.get("/api/pharmacy/packing").json()
     vid = packing[0]["id"]
     pid = packing[0]["patient_id"]
@@ -172,8 +178,6 @@ def test_history_and_parchi_link(client, anon):
     link = h["visits"][0]["patient_link"]
     assert anon.get(link).status_code == 200  # the patient needs no sign-in
     assert anon.get(link[:-3] + "xyz").status_code == 404  # tampered link
-    msgs = client.get(f"/api/messages/{pid}").json()["messages"]
-    assert any(m["kind"] == "pdf" for m in msgs)
 
 
 def test_compounder_cannot_open_medical_history(anon):

@@ -28,7 +28,7 @@ def _add(conn, patient_id: int, visit_id: int | None, kind: str, text: str, payl
 
 
 def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
-    """Runs inside the pharmacist's give transaction, so stock and messages commit together.
+    """Runs when the doctor approves (12 Dec: the doctor, not the pharmacist, is the trigger).
     Sends nothing when the doctor chose not to message the patient."""
     if not visit.get("send_patient", 1):
         return

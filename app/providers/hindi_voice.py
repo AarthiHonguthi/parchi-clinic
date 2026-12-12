@@ -17,7 +17,8 @@ WORDS = {
     "aaya": "आया", "abhi": "अभी", "achha": "अच्छा", "agli": "अगली", "apna": "अपना",
     "apne": "अपने", "aur": "और", "baad": "बाद", "baar": "बार", "baat": "बात",
     "badalna": "बदलना", "badhiya": "बढ़िया", "badhte": "बढ़ते", "bahut": "बहुत",
-    "bataiye": "बताइए", "batayega": "बताएगा", "bhooliyega": "भूलिएगा", "bol": "बोल",
+    "bataiye": "बताइए", "batati": "बताती", "batayega": "बताएगा", "bhooliyega": "भूलिएगा",
+    "bol": "बोल",
     "boliye": "बोलिए", "chaar": "चार", "chalega": "चलेगा", "chaudah": "चौदह", "chhe": "छह",
     "dabaiye": "दबाइए", "das": "दस", "dawai": "दवाई", "dawaiyan": "दवाइयाँ",
     "dhanyavaad": "धन्यवाद", "dila": "दिला", "din": "दिन", "do": "दो", "dopahar": "दोपहर",
@@ -36,13 +37,19 @@ WORDS = {
     "shukriya": "शुक्रिया", "sirf": "सिर्फ़", "sone": "सोने", "subah": "सुबह", "tak": "तक",
     "teen": "तीन", "tees": "तीस", "theek": "ठीक", "to": "तो", "ya": "या", "yaad": "याद",
     "ye": "ये", "zaroor": "ज़रूर", "zaroorat": "ज़रूरत",
+    # Call lines added 12 Dec
+    "aa": "आ", "aaram": "आराम", "ab": "अब", "aisa": "ऐसा", "aise": "ऐसे", "apni": "अपनी",
+    "baaki": "बाकी", "bas": "बस", "der": "देर", "dhyan": "ध्यान", "dilane": "दिलाने",
+    "diya": "दिया", "hi": "ही", "jaata": "जाता", "kiya": "किया", "lena": "लेना", "leni": "लेनी",
+    "lete": "लेते", "lijiyega": "लीजिएगा", "liye": "लिए", "mat": "मत", "rahiye": "रहिए",
+    "sunai": "सुनाई", "taraf": "तरफ़", "thodi": "थोड़ी", "wo": "वो",
     # Medicine colours (medicine.colour)
     "safed": "सफ़ेद", "laal": "लाल", "peeli": "पीली", "gulabi": "गुलाबी", "narangi": "नारंगी",
 }  # fmt: skip
 
 # Words Hindi speakers say in English; the voice reads them as English.
 KEEP_ENGLISH = {"automatic", "call", "capsule", "clinic", "link", "number", "packet", "pdf",
-                "syrup", "ml"}  # fmt: skip
+                "phone", "syrup", "ml"}  # fmt: skip
 
 
 def spoken(text: str) -> str:

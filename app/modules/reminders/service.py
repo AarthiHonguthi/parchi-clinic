@@ -486,18 +486,19 @@ def call_script(conn: sqlite3.Connection, r: dict) -> list[tuple[str, str]]:
     ctx = _context(conn, r)
     n = len(ctx["items"])
     keys: agent.Turn = [("greet", None), ("ask_all", None)]
-    keys += [(k, i) for i in range(n) for k in ("said_taken", "said_later", "said_no")]
-    keys += [("right", None), ("yes", None), ("bye", None), ("again", None)]
+    keys += [("yes", None), ("bye", None), ("again", None)]
     keys += [("ask_some", [i]) for i in range(n)]
-    keys += [(k, i) for i in range(n) for k in ("no", "later")]
-    keys += [(k, None) for k in ("right_again", "redo", "skip", "keys", "keys_confirm")]
+    keys += [(k, i) for i in range(n) for k in ("said_taken", "no", "later")]
+    keys += [(k, None) for k in ("skip", "keys", "explain")]
     return [(_line(ctx, r, k, arg), ctx["lang"]) for k, arg in keys]
 
 
 def _line(ctx: dict, r: dict, key: str, arg: int | list[int] | None) -> str:
     lang = ctx["lang"]
     if key == "ask_all" and len(ctx["items"]) == 1:
-        key, arg = "ask", 0  # one medicine: "Did you take this one?"
+        key, arg = "ask", 0  # one medicine: "Did you take Dolo 650?"
+    elif key == "ask_all":
+        arg = list(range(len(ctx["items"])))  # names only: the question stays short
     one = arg if isinstance(arg, int) else None
     many = arg if isinstance(arg, list) else []
     seed = r["id"] + (one or 0)
@@ -569,6 +570,9 @@ def pickup(conn: sqlite3.Connection, call_id: int, now: datetime | None = None) 
         )
         if cur.rowcount == 0:
             raise ReminderError("This call has already ended.", 409)
+    # Make sure the rest of the call's audio is being made in this process (a call started from
+    # another process prepared it there). Files already on disk are skipped.
+    audio.prepare(call_script(conn, r))
     return {"call_id": call_id, "lines": _turn(ctx, r, say), "done": False, **_progress(ctx, state)}
 
 
@@ -576,24 +580,11 @@ def _progress(ctx: dict, state: dict) -> dict:
     """What the phone shows: each medicine and what Saathi has understood so far."""
     answers = state.get("answers") or {}
     return {
-        "phase": state.get("phase", "ask"),
         "medicines": [
             {"brand": name, "hex": item.get("hex"), "outcome": answers.get(str(i))}
             for i, (name, item) in enumerate(zip(ctx["names"], ctx["items"], strict=True))
         ],
     }
-
-
-SAID_BACK = {"taken": "taken", "not_yet": "later", "not_taken": "not taken"}
-
-
-def _said_back(ctx: dict, answers: dict) -> str:
-    """'Crocin 500 taken, Aspirin later': what Saathi read back, for the language model."""
-    return ", ".join(
-        f"{name} {SAID_BACK[answers[str(i)]]}"
-        for i, name in enumerate(ctx["names"])
-        if answers.get(str(i)) in SAID_BACK
-    )
 
 
 def reply(
@@ -604,8 +595,7 @@ def reply(
     now: datetime | None = None,
 ) -> dict:
     """The patient said something (text from speech) or pressed a key or button (answer).
-    A key or button covers every medicine still asked about; on the read-back it means right
-    (yes) or wrong (no)."""
+    A key or button covers every medicine still asked about."""
     now = now or config.now()
     a = _call(conn, call_id)
     if a["status"] != "answered":
@@ -615,22 +605,22 @@ def reply(
     n = len(ctx["items"])
     said = (text or "").strip()[:200]
     state = json.loads(a["state"] or "{}")
-    phase = state.get("phase", "ask")
     answers = state.get("answers") or {}
     pending = [i for i in range(n) if str(i) not in answers]
     if answer in agent.OUTCOME:
-        if phase == "confirm":
-            heard = {"items": {}, "confirm": answer if answer in ("yes", "no") else None}
-        else:
-            heard = {"items": dict.fromkeys(pending, answer), "confirm": None}
+        heard = {"items": dict.fromkeys(pending, answer)}
     else:
-        heard = intents.understand(said, ctx["names"], pending, phase, _said_back(ctx, answers))
+        heard = intents.understand(said, ctx["names"], pending)
     out = agent.step(state, n, heard)
     # The words behind each answer go into the history row with it.
     words = dict(state.get("words") or {})
     for i in heard["items"]:
         words[str(i)] = said or answer
     new_state = out["state"] | {"words": words, "at": _ts(now)}
+    if not heard["items"]:
+        # What Saathi could not place, kept with this call (not in logs) to see why she asked
+        # again: silence, a question, or speech-to-text that heard something else.
+        new_state["unheard"] = [*(state.get("unheard") or [])[-4:], said or "(silence)"]
     with transaction(conn):
         for i, outcome in (out["record"] or {}).items():
             item_id = ctx["items"][i]["id"]
@@ -645,7 +635,7 @@ def reply(
         "heard": heard,
         "lines": _turn(ctx, r, out["say"]),
         "done": out["done"],
-        "retry": bool(out["say"]) and out["say"][0][0] in ("again", "right_again"),
+        "retry": bool(out["say"]) and out["say"][0][0] == "again",
         **_progress(ctx, new_state),
     }
 
@@ -829,11 +819,9 @@ def call_lang(conn: sqlite3.Connection, call_id: int) -> str:
 
 
 def keys_line(conn: sqlite3.Connection, call_id: int) -> dict:
-    """The keypad hint for where the call is: 'press 1 if you took them all, 2 for later, 3 if
-    not', or on the read-back 'press 1 if this is right, 3 if not'."""
+    """The keypad hint: 'press 1 if you took them all, 2 for later, 3 if not'."""
     lang = call_lang(conn, call_id)
-    state = json.loads(_call(conn, call_id)["state"] or "{}")
-    text = lines.say("keys_confirm" if state.get("phase") == "confirm" else "keys", lang)
+    text = lines.say("keys", lang)
     return {"text": text, "audio": audio.url_for(text, lang)}
 
 

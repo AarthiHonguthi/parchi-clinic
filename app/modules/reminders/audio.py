@@ -25,7 +25,7 @@ _lock = threading.Lock()
 
 # Bump when the way a sentence is voiced changes, so old MP3s on disk are not reused
 # (v2: Hindi read from Devanagari, app/providers/hindi_voice.py).
-VOICE_VERSION = "v2"
+VOICE_VERSION = "v3"  # v3: Sarvam Bulbul voice first
 
 
 def _key(text: str, lang: str) -> str:

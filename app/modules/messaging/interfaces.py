@@ -21,7 +21,8 @@ def delivery_failed(conn: sqlite3.Connection, wa_message_id: str, error: str) ->
 
 
 def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
-    """Queue the patient's voice note and medicine photos. Call inside the give transaction."""
+    """Queue the patient's parchi PDF, voice note and medicine photos. Called when the doctor
+    approves, inside a transaction."""
     service.prescription_given(conn, visit)
 
 

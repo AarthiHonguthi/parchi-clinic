@@ -153,3 +153,13 @@ comparison on real clinic recordings before the demo.
 **Context:** customers ask for more medicines at the counter while the order is being packed.
 **Decision / Learning:** keep counter additions in their own table (`pack_extra`) instead of `rx_item`. Everything the patient receives (parchi, voice note, reminders) reads `rx_item`, so extras cannot leak to them, and the doctor's approved record is never edited. Billing and stock share one `_take` helper so the FIFO and expired rules cannot drift between prescribed and extra items.
 **Do / Don't:** adding seed medicines changes shelf counts that tests assert (`test_seeded_clinic`); never add Augmentin or Combiflam, two tests rely on them being absent from the shelf.
+
+## 2026-12-12: Saathi's call, from a real phone test
+**Context:** real Twilio calls to the team's phone in Hindi and Telugu.
+**Decision / Learning:** a Hindi voice reading Roman Hindi uses English sounds ("safed" became "say-fed"); voice the Devanagari copy (app/providers/hindi_voice.py), keep the WhatsApp text Roman. Sarvam retired bulbul:v2 (400 "deprecated"); v3 has new speaker names (priya, kavya, ritu, ...). Ask Sarvam for `output_audio_codec: mp3`: WhatsApp does not accept WAV. Twilio `speechTimeout="auto"` waited several seconds after a short "haan" and the call felt hung; 1 s is better. With one medicine, a word-list shortcut read the English "no" in a question ("...remind karo, right, only no") as "not taken": every sentence longer than a few words must go to the model, and a question is never an answer.
+**Do / Don't:** bump `VOICE_VERSION` in reminders/audio.py whenever the voice changes, or old MP3s on disk keep playing. Tests that move the clock hours ahead can hit a real dose time; count calls per reminder, not per patient.
+
+## 2026-12-12: no read-back on a clear answer
+**Context:** phone test. After a clear "haan le li", Saathi read it back and asked "sahi hai?"; it felt like she had not listened. "Koi baat nahi, aage badhte hain" sounded cold when a dose was missed.
+**Decision / Learning:** the call closes as soon as every medicine has a clear answer. Missed or later gets a caring line with the medicine ("Koi baat nahi, aisa ho jaata hai. Ab yaad aa gaya hai, to abhi le lijiye"), taken gets praise, unclear gets "dawai samay par zaroor lijiyega". The read-back phase and its right/wrong words are gone.
+**Do / Don't:** every new Roman Hindi word in lines.py needs a Devanagari spelling in hindi_voice.WORDS (test_hindi_voice fails otherwise).

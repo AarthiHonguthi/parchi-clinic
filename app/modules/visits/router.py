@@ -268,12 +268,17 @@ class Approve(BaseModel):
 
 @router.post("/visits/{visit_id}/approve", dependencies=[Depends(own)])
 def approve(visit_id: int, body: Approve | None = None):
-    # Approve, then schedule the course-end check-in if the doctor wants it, and the dose
+    # Approve, then send the parchi PDF and voice note to the patient (the doctor's approval is
+    # the trigger, 12 Dec), schedule the course-end check-in if the doctor wants it, and the dose
     # reminders (they ring only if the patient chose reminders). All idempotent.
     choice = body or Approve()
 
     def run(conn, vid):
+        first = service.visit(conn, vid)["state"] == "draft"
         v = service.approve(conn, vid, choice.send_patient, choice.checkin, choice.closing_note)
+        if first:  # a double tap sends nothing twice
+            with transaction(conn):
+                messaging.prescription_given(conn, v)
         if v.get("checkin", 1):
             followups.schedule_checkin(conn, v)
         reminders.schedule_for_visit(conn, v)

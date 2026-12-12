@@ -5,7 +5,6 @@ import re
 import sqlite3
 
 from app.db import transaction
-from app.modules.messaging import interfaces as messaging
 from app.modules.shelf import interfaces as shelf
 from app.modules.visits import interfaces as visits
 from app.tenant import cid
@@ -188,7 +187,6 @@ def give(conn: sqlite3.Connection, visit_id: int, request_id: str) -> dict:
             (cid(), visit_id, total, json.dumps(lines), request_id),
         ).lastrowid
         visits.mark_given(conn, visit_id, given)
-        messaging.prescription_given(conn, visits.visit(conn, visit_id))
         bill = _bill(conn.execute("SELECT * FROM bill WHERE id = ?", (bill_id,)).fetchone())
     return {"bill": bill, "repeat": False, "low_stock": _low(conn)}
 
