@@ -90,6 +90,9 @@ def test_red_row_for_medicine_not_on_shelf(client):
     _, vid, d = visit_with(client, [("Doctor", "Augmentin do baar paanch din")])
     assert d["items"][0]["status"] == "red"
     assert client.post(f"/api/visits/{vid}/approve").json()["state"] == "approved"
+    give = client.post(f"/api/pharmacy/{vid}/give", json={"request_id": "r-red"})
+    assert give.status_code == 200
+    assert give.json()["bill"]["total_paise"] == 0
 
 
 def test_same_as_last_time(client):

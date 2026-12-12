@@ -74,7 +74,8 @@ def give(conn: sqlite3.Connection, visit_id: int, request_id: str) -> dict:
                 )
                 picks.append({"batch_no": b["batch_no"], "expiry": b["expiry"], "qty": take})
                 got += take
-            amount = got * it["price_paise"]
+            price = it["price_paise"] or 0  # a row with no shelf match has no price
+            amount = got * price
             total += amount
             given[it["id"]] = got
             lines.append(
@@ -83,7 +84,7 @@ def give(conn: sqlite3.Connection, visit_id: int, request_id: str) -> dict:
                     "brand": it["brand"],
                     "qty": got,
                     "pending": want - got,
-                    "price_paise": it["price_paise"],
+                    "price_paise": price,
                     "amount_paise": amount,
                     "batches": picks,
                 }
