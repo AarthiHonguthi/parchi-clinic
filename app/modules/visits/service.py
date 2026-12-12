@@ -634,7 +634,7 @@ def approve(
     checkin: bool = True,
     closing_note: str | None = None,
 ) -> dict:
-    """The safety gate. Enforced here on the server, not by hiding a button.
+    """Approve a draft. The doctor decides; yellow and red rows do not block approval.
 
     The doctor also chooses what the patient gets: the parchi on WhatsApp, a check-in after the
     course, and an optional closing note the doctor writes (never the AI)."""
@@ -644,10 +644,6 @@ def approve(
     _require(v, "draft")
     if not v["items"]:
         raise VisitError("Nothing to approve", 409)
-    blocked = [i for i in v["items"] if i["status"] != "green"]
-    if blocked:
-        names = ", ".join(i["brand"] or i["heard"] or "?" for i in blocked)
-        raise VisitError(f"Fix yellow or red rows first: {names}", 409)
     with transaction(conn):
         for n, it in enumerate(v["items"], start=1):
             conn.execute("UPDATE rx_item SET packet_no = ? WHERE id = ?", (n, it["id"]))
