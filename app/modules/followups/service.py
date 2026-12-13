@@ -3,7 +3,9 @@ from datetime import date, datetime, timedelta
 
 from app import config
 from app.db import transaction
+from app.modules.documents import interfaces as documents
 from app.modules.messaging import interfaces as messaging
+from app.modules.reminders import interfaces as reminders
 from app.modules.visits import interfaces as visits
 from app.tenant import cid
 
@@ -17,12 +19,30 @@ CHECKIN_TIME_UTC = "03:30:00"
 ASK = "Namaste {name}. Aapki dawai ka course poora ho gaya. Ab kaisa lag raha hai?"
 OPTIONS = ["Theek hoon", "Abhi theek nahi"]
 THANKS_OK = "Accha laga sunke. Apna dhyan rakhiye."
-THANKS_NOT_OK = "Dhyan dene ke liye shukriya. Clinic aapke liye muft follow-up ka time book karega."
+THANKS_NOT_OK = (
+    "Dhyan dene ke liye shukriya. Isi parchi par aapka muft revisit hai, koi extra paisa nahi "
+    "lagega. Clinic aapko jaldi time batayegi."
+)
 BOOKED = (
     "Aapka muft follow-up {day}, {session} ko hai. Token number {token}. "
     "Purani parchi saath laaiye."
 )
 SESSION_WORDS = {"subah": "subah", "shaam": "shaam"}
+
+
+def summary_text(summary: dict) -> str:
+    """The WhatsApp message: per medicine, doses taken and doses missed, then a total."""
+    t = summary["total"]
+    if not t["asked"]:
+        return "Dose reminders ka koi jawab record nahi hua, isliye dawai ka hisaab nahi bana."
+    lines = [
+        f"- {m['medicine']}: {m['taken']} li, {m['not_taken'] + m['missed']} chhooti"
+        for m in summary["medicines"]
+        if m["asked"]
+    ]
+    head = "Aapki dawai ka hisaab:"
+    tail = f"Kul {t['asked']} dose mein se {t['taken']} li, {t['not_taken'] + t['missed']} chhooti."
+    return "\n".join([head, *lines, tail])
 
 
 class FollowupError(Exception):
@@ -183,6 +203,15 @@ def answer(
             {},
             f"checkin-thanks-{reminder_id}",
         )
+        messaging.notify(
+            conn,
+            v["patient_id"],
+            v["id"],
+            "text",
+            summary_text(reminders.visit_summary(conn, v["id"])),
+            {},
+            f"checkin-summary-{reminder_id}",
+        )
     return _reminder(conn, reminder_id)
 
 
@@ -326,3 +355,15 @@ def tag(conn: sqlite3.Connection, visit_id: int) -> dict | None:
         "token_no": appt["token_no"],
         "replies": [m["text"] for m in said[-3:]],
     }
+
+
+def summaries(conn: sqlite3.Connection) -> dict[int, str]:
+    """For the Patients tab: patient id -> link to the medicine summary of their latest
+    parchi that has a check-in."""
+    rows = conn.execute(
+        """SELECT v.patient_id, MAX(v.id) AS visit_id FROM reminder r
+           JOIN visit v ON v.id = r.visit_id
+           WHERE r.clinic_id = ? AND r.kind = 'checkin' GROUP BY v.patient_id""",
+        (cid(),),
+    ).fetchall()
+    return {r["patient_id"]: documents.summary_link(r["visit_id"]) for r in rows}

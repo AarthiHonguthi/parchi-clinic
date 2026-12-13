@@ -5,7 +5,14 @@ from datetime import datetime
 
 from app.modules.reminders import service
 
-__all__ = ["ReminderError", "answer_message", "open_reminder", "schedule_for_visit", "sweep"]
+__all__ = [
+    "ReminderError",
+    "answer_message",
+    "open_reminder",
+    "schedule_for_visit",
+    "sweep",
+    "visit_summary",
+]
 
 ReminderError = service.ReminderError
 
@@ -38,3 +45,8 @@ def answer_message(
     reminder is not this patient's (404) or already answered (409). An unreadable typed reply
     returns heard=None and leaves it open."""
     return service.answer_message(conn, reminder_id, patient_id, text, answer, source)
+
+
+def visit_summary(conn: sqlite3.Connection, visit_id: int) -> dict:
+    """Per medicine on one parchi: doses taken, said no, and missed or not answered."""
+    return service.visit_summary(conn, visit_id)

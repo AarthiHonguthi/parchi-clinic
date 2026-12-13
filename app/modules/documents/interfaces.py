@@ -2,7 +2,14 @@
 
 from app.modules.documents import service
 
-__all__ = ["appointment_slip", "prescription_link", "prescription_pdf_link", "slip_pdf_link"]
+__all__ = [
+    "appointment_slip",
+    "prescription_link",
+    "prescription_pdf_link",
+    "slip_pdf_link",
+    "summary_link",
+    "visit_of_summary",
+]
 
 
 def prescription_link(visit_id: int) -> str:
@@ -25,3 +32,13 @@ def appointment_slip(fields: dict) -> bytes:
     from app.modules.documents import pdf
 
     return pdf.slip(fields)
+
+
+def summary_link(visit_id: int) -> str:
+    """Private link to the medicine summary page (taken and missed doses). 7 days."""
+    return f"/s/{service.summary_token(visit_id)}"
+
+
+def visit_of_summary(token: str) -> int | None:
+    """Visit id if a summary link is genuine and not expired, else None."""
+    return service.check_token(token, "summary")

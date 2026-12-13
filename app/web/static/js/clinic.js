@@ -281,10 +281,12 @@ function chooseDoctor(p) {
 
 function patientRows(people) {
   if (!people.length) return empty("users", "No patients yet.");
-  return `<table><tr><th>Patient</th><th>Phone</th><th>Visits</th><th>Last visit</th><th>Last complaint</th></tr>
+  const sum = S.summ || {};
+  const showSum = S.role === "doctor";
+  return `<table><tr><th>Patient</th><th>Phone</th><th>Visits</th><th>Last visit</th><th>Last complaint</th>${showSum ? "<th>Medicine summary</th>" : ""}</tr>
     ${people.map((p) => `<tr class="${canOpen() ? "click-row" : ""} ${isReal(p.name) ? "real" : ""}" data-patient="${p.id}"><td><div class="row" style="flex-wrap:nowrap">${avatar(p.name || p.phone, "sm")}<b>${esc(p.name || "Unnamed")}</b>${realTag(p.name)}
       <span class="muted">${esc([p.age, p.sex].filter(Boolean).join(" · "))}</span></div></td><td>${esc(p.phone)}</td><td>${p.visits}</td>
-      <td class="muted">${p.last_visit ? when(p.last_visit) : "–"}</td><td class="muted">${esc(p.last_complaint || "")}</td></tr>`).join("")}</table>`;
+      <td class="muted">${p.last_visit ? when(p.last_visit) : "–"}</td><td class="muted">${esc(p.last_complaint || "")}</td>${showSum ? `<td>${sum[p.id] ? `<a href="${esc(sum[p.id])}" target="_blank" rel="noopener" data-sum>Open</a>` : '<span class="muted">–</span>'}</td>` : ""}</tr>`).join("")}</table>`;
 }
 
 const canOpen = () => ["doctor", "pharmacist"].includes(S.role);
@@ -304,10 +306,12 @@ async function patientsPage() {
     <button data-tab="days" class="${L.tab === "days" ? "on" : ""}">Visits by day</button></div>`;
   if (L.tab === "days") return visitLog(tabs);
   const [people] = await Promise.all([api("GET", "/api/patients"), S.role === "doctor" ? markReal() : null]);
+  S.summ = S.role === "doctor" ? await api("GET", "/api/patient-summaries").catch(() => ({})) : {};
   view().innerHTML = `<div class="grid" style="gap:14px"><div class="row">${tabs}</div>
     <div class="card"><div class="card-h"><h2>All patients</h2><span class="badge">${people.length}</span>
     ${canOpen() ? '<span class="muted" style="margin-left:auto">Click a patient to see their history</span>' : ""}</div>${patientRows(people)}</div></div>`;
   bindPatientTabs();
+  $$("[data-sum]").forEach((a) => (a.onclick = (e) => e.stopPropagation()));
   if (canOpen()) $$("[data-patient]").forEach((tr) => (tr.onclick = () => go("patient", { patientId: Number(tr.dataset.patient) })));
 }
 
