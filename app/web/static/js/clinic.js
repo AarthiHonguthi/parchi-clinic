@@ -124,7 +124,7 @@ async function compounderHome() {
   counts({ register: 0, followups: fu.needs_booking.length, referrals: refs.filter((r) => r.status === "needs_consent").length });
   view().innerHTML = `<div class="grid" style="gap:18px">
     <div class="grid g-hero">
-      ${hero(`${greeting()}, <span>${esc(firstName("compounder"))}</span>`, "Their phone number is their ID. Ask for consent once, and nothing is recorded until they say yes.",
+      ${hero(`${greeting()}, <span>${esc(firstName("compounder"))}</span>`, "Phone and name together are the patient: one family phone can hold several patients. Ask for consent once, and nothing is recorded until they say yes.",
         `<button class="btn lg" id="h-reg">${icon("userPlus")} Register patient</button>`, "userPlus")}
       <div class="card"><div class="card-h"><h2>Waiting for the doctor</h2><span class="badge blue">${q.length}</span></div>${queueList(q.slice(0, 4))}</div>
     </div>
@@ -151,7 +151,7 @@ async function registerPage() {
   view().innerHTML = `<div class="grid g-main">
     <div>
       <div class="card"><div class="card-h"><h2>Register patient</h2></div>
-        <label>Phone number (patient ID)</label><input id="c-phone" inputmode="numeric" maxlength="14" placeholder="Type the patient's 10-digit mobile number" autofocus>
+        <label>Phone number</label><input id="c-phone" inputmode="numeric" maxlength="14" placeholder="Type the patient's 10-digit mobile number" autofocus>
         <div class="grid" style="grid-template-columns:2fr 1fr 1fr;gap:12px">
           <div><label>Name</label><input id="c-name"></div>
           <div><label>Age</label><input id="c-age" inputmode="numeric"></div>

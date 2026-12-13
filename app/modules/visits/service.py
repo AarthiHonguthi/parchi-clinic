@@ -44,8 +44,20 @@ def patient(conn: sqlite3.Connection, patient_id: int) -> dict:
 
 
 def find_by_phone(conn: sqlite3.Connection, phone: str) -> dict | None:
+    """The latest patient registered on this phone in this clinic (a phone can hold several)."""
     row = conn.execute(
-        "SELECT * FROM patient WHERE phone = ? AND clinic_id = ?", (phone, cid())
+        "SELECT * FROM patient WHERE phone = ? AND clinic_id = ? ORDER BY created_at DESC, id DESC",
+        (phone, cid()),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def find_by_phone_and_name(conn: sqlite3.Connection, phone: str, name: str) -> dict | None:
+    """The patient with this phone and this name (case and outer spaces ignored), or None."""
+    row = conn.execute(
+        """SELECT * FROM patient WHERE clinic_id = ? AND phone = ?
+           AND lower(trim(coalesce(name, ''))) = lower(trim(?))""",
+        (cid(), phone, name),
     ).fetchone()
     return dict(row) if row else None
 
@@ -58,7 +70,11 @@ def register(
     sex: str | None,
     language: str = "hi",
 ) -> dict:
-    existing = find_by_phone(conn, phone)
+    # A patient is phone + name: one phone can hold a whole family. With a name, only the same
+    # name on the same phone is the same patient; a new name is a new patient. With no name,
+    # the latest patient on that phone (typing just the number brings back the last one).
+    name = (name or "").strip() or None
+    existing = find_by_phone_and_name(conn, phone, name) if name else find_by_phone(conn, phone)
     if existing:
         return {"patient": existing, "new": False}
     with transaction(conn):
