@@ -92,8 +92,8 @@ const hero = (title, text, buttons, badge) => `<div class="card hero"><span clas
 
 const empty = (ic, text) => `<div class="empty">${icon(ic)}${text}</div>`;
 
-const stateBadge = (s) => ({ queued: '<span class="badge blue">Waiting</span>', recording: '<span class="badge red">Recording</span>',
-  draft: '<span class="badge yellow">Draft</span>', approved: '<span class="badge green">Approved</span>', given: '<span class="badge brand">Given</span>' })[s] || `<span class="badge">${esc(s)}</span>`;
+// Staff see two states only: still with the doctor, or done (approved or given).
+const stateBadge = (s) => (["approved", "given"].includes(s) ? '<span class="badge green">Done</span>' : '<span class="badge blue">In queue</span>');
 
 /* Patients with a shared real recording (doctor only; nobody else gets the list). */
 let REAL = null;
@@ -130,9 +130,9 @@ async function compounderHome() {
     </div>
     <div class="grid g-stats">
       ${statCard(st.registered_today, "New patients today", "userPlus", "t-blue")}
-      ${statCard(st.waiting, "Waiting", "clock", "t-yellow")}
-      ${statCard(st.in_consultation, "With the doctor", "steth", "t-brand")}
+      ${statCard(st.waiting + st.in_consultation, "In queue", "clock", "t-yellow")}
       ${statCard(st.given_today, "Done today", "checkCircle", "t-green")}
+      ${statCard(st.patients, "Patients on record", "users", "t-violet")}
     </div>
     <div class="card"><div class="card-h"><h2>Recent patients</h2><a id="all">View all</a></div>${patientRows(people.slice(0, 5))}</div>
     <div class="card" id="hosp-info"></div>
@@ -228,12 +228,12 @@ function chooseDoctor(p) {
   card.insertAdjacentHTML("beforeend", `<div id="c-doc" style="margin-top:18px;border-top:1px solid var(--line);padding-top:16px">
     <div class="muted" style="margin-bottom:6px">${icon("check")} Consent recorded</div>
     <label for="c-problem">What is the problem? <span class="muted">(in the patient's words is fine)</span></label>
-    <textarea id="c-problem" rows="2" placeholder="e.g. skin rash and itching for a week / bacche ko bukhar"></textarea>
+    <textarea id="c-problem" rows="2" placeholder="e.g. skin rash and itching for a week"></textarea>
     <div style="margin-top:10px"><button class="btn" id="c-find">${icon("steth")} Find the right doctor</button></div>
     <div id="c-docs"></div></div>`);
   $("#c-problem").focus();
   const opt = (d) => `<button type="button" class="doc-opt" data-doc="${d.id}">${avatar(d.name, "sm")}
-    <span class="t"><b>${esc(d.name)}</b><span class="muted">${esc(d.specialization || "Doctor")}</span></span></button>`;
+    <span class="t"><b>${esc(d.name)}</b><span class="muted">${d.login ? `${esc(d.login)} · ` : ""}${esc(d.specialization || "Doctor")}</span></span></button>`;
   const send = async () => {
     try {
       const v = await api("POST", `/api/patients/${p.id}/queue`, { doctor_id: chosen.id, reason: $("#c-problem").value || null });
@@ -289,10 +289,90 @@ function patientRows(people) {
 
 const canOpen = () => ["doctor", "pharmacist"].includes(S.role);
 
+// Patients page: everyone on record, or the done visits day by day for a chosen date range.
+const fromYmd = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const LOG_PRESETS = {
+  today: ["Today", () => [day0(new Date()), day0(new Date())]],
+  yesterday: ["Yesterday", () => [addDays(day0(new Date()), -1), addDays(day0(new Date()), -1)]],
+  week: ["Last 7 days", () => [addDays(day0(new Date()), -6), day0(new Date())]],
+  month: ["This month", () => { const t = day0(new Date()); return [new Date(t.getFullYear(), t.getMonth(), 1), t]; }],
+};
+
 async function patientsPage() {
+  const L = S.plog || (S.plog = { tab: "all", preset: "today", range: LOG_PRESETS.today[1]() });
+  const tabs = `<div class="seg"><button data-tab="all" class="${L.tab === "all" ? "on" : ""}">All patients</button>
+    <button data-tab="days" class="${L.tab === "days" ? "on" : ""}">Visits by day</button></div>`;
+  if (L.tab === "days") return visitLog(tabs);
   const [people] = await Promise.all([api("GET", "/api/patients"), S.role === "doctor" ? markReal() : null]);
-  view().innerHTML = `<div class="card"><div class="card-h"><h2>All patients</h2><span class="badge">${people.length}</span>
-    ${canOpen() ? '<span class="muted" style="margin-left:auto">Click a patient to see their history</span>' : ""}</div>${patientRows(people)}</div>`;
+  view().innerHTML = `<div class="grid" style="gap:14px"><div class="row">${tabs}</div>
+    <div class="card"><div class="card-h"><h2>All patients</h2><span class="badge">${people.length}</span>
+    ${canOpen() ? '<span class="muted" style="margin-left:auto">Click a patient to see their history</span>' : ""}</div>${patientRows(people)}</div></div>`;
+  bindPatientTabs();
+  if (canOpen()) $$("[data-patient]").forEach((tr) => (tr.onclick = () => go("patient", { patientId: Number(tr.dataset.patient) })));
+}
+
+function bindPatientTabs() {
+  $$("[data-tab]").forEach((b) => (b.onclick = () => { S.plog.tab = b.dataset.tab; patientsPage(); }));
+}
+
+async function visitLog(tabs) {
+  const L = S.plog;
+  const [from, to] = L.range;
+  let rows = [];
+  let err = "";
+  try {
+    rows = await api("GET", `/api/visit-log?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(addDays(to, 1).toISOString())}`);
+  } catch (e) { err = e.message; }
+  // Group by the local (IST) day the visit was approved, newest day first.
+  const byDay = new Map();
+  for (const v of rows) {
+    const d = new Date(v.approved_at.replace(" ", "T") + "Z");
+    const k = ymd(d);
+    if (!byDay.has(k)) byDay.set(k, []);
+    byDay.get(k).push({ ...v, at: d });
+  }
+  const fees = (list) => list.reduce((t, v) => t + (v.fee_paise || 0), 0);
+  const dayCard = ([k, list]) => `<div class="card"><div class="card-h">${icon("calendar")}
+      <h2>${fromYmd(k).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short", year: "numeric" })}</h2>
+      <span class="badge blue">${list.length} visit${list.length > 1 ? "s" : ""}</span>
+      ${fees(list) ? `<span class="muted" style="margin-left:auto">Fees ${rupees(fees(list))}</span>` : ""}</div>
+    <table><tr><th>Time</th><th>Patient</th><th>Doctor</th><th>Complaint</th><th>Medicines</th><th></th></tr>
+    ${list.map((v) => `<tr class="${canOpen() ? "click-row" : ""}" data-patient="${v.patient_id}">
+      <td class="muted">${v.at.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}${v.token ? `<div>Token ${v.token}</div>` : ""}</td>
+      <td><div class="row" style="flex-wrap:nowrap">${avatar(v.name || v.phone, "sm")}<div><b>${esc(v.name || "Unnamed")}</b>
+        <div class="muted">${esc([v.age, v.sex, v.phone].filter(Boolean).join(" · "))}</div></div></div></td>
+      <td>${esc(v.doctor || "–")}</td>
+      <td class="muted">${esc(v.complaints || v.reason || "")}${v.parent_visit_id ? ' <span class="badge green">Free follow-up</span>' : ""}</td>
+      <td class="muted">${esc(v.medicines || "–")}</td>
+      <td><span class="badge green">Done</span></td></tr>`).join("")}</table></div>`;
+  const total = rows.length;
+  view().innerHTML = `<div class="grid" style="gap:14px">
+    <div class="row">${tabs}</div>
+    <div class="card"><div class="row" style="gap:10px;align-items:flex-end">
+      <div class="seg">${Object.entries(LOG_PRESETS).map(([k, [label]]) => `<button data-preset="${k}" class="${L.preset === k ? "on" : ""}">${label}</button>`).join("")}</div>
+      <div><label for="l-from">From</label><input type="date" id="l-from" value="${ymd(from)}" max="${ymd(new Date())}"></div>
+      <div><label for="l-to">To</label><input type="date" id="l-to" value="${ymd(to)}" max="${ymd(new Date())}"></div>
+      <span class="spacer"></span>
+      <span class="muted">${total} visit${total === 1 ? "" : "s"} · ${byDay.size} day${byDay.size === 1 ? "" : "s"} with visits</span>
+    </div></div>
+    ${err ? `<div class="card">${empty("calendar", esc(err))}</div>`
+      : byDay.size ? [...byDay].map(dayCard).join("") : `<div class="card">${empty("calendar", "No visits done in these days.")}</div>`}
+  </div>`;
+  bindPatientTabs();
+  $$("[data-preset]").forEach((b) => (b.onclick = () => { L.preset = b.dataset.preset; L.range = LOG_PRESETS[b.dataset.preset][1](); visitLog(tabs); }));
+  const custom = () => {
+    const f = $("#l-from").value;
+    const t = $("#l-to").value;
+    if (!f || !t) return;
+    let a = fromYmd(f);
+    let b = fromYmd(t);
+    if (b < a) [a, b] = [b, a];
+    L.preset = null;
+    L.range = [a, b];
+    visitLog(tabs);
+  };
+  $("#l-from").onchange = () => { custom(); };
+  $("#l-to").onchange = () => { custom(); };
   if (canOpen()) $$("[data-patient]").forEach((tr) => (tr.onclick = () => go("patient", { patientId: Number(tr.dataset.patient) })));
 }
 
@@ -557,9 +637,9 @@ async function doctorHome() {
       <div><b>Try a real visit: ${esc(real.name)}</b><div class="muted">A real doctor-patient recording in Telugu + English. Open it, tap "Use this recording", and watch the parchi draft itself.</div></div>
       <span class="spacer"></span><button class="btn" id="h-real">${real.open ? "Open" : "Start"} ${esc(real.name)}'s visit</button></div>` : ""}
     <div class="grid g-stats">
-      ${statCard(st.waiting, "Waiting", "clock", "t-blue")}
-      ${statCard(st.in_consultation, "Drafts open", "clipboard", "t-yellow")}
-      ${statCard(st.approved_today, "Approved today", "checkCircle", "t-green")}
+      ${statCard(st.waiting + st.in_consultation, "In queue", "clock", "t-blue")}
+      ${statCard(st.approved_today, "Done today", "checkCircle", "t-green")}
+      ${statCard(st.registered_today, "New patients today", "userPlus", "t-yellow")}
       ${statCard(st.patients, "Patients on record", "users", "t-violet")}
     </div>
     <div class="card"><div class="card-h"><h2>Today's queue</h2><a id="h-open">Open consultation</a></div>${queueList(q.filter((v) => v.state === "queued"), true)}</div>

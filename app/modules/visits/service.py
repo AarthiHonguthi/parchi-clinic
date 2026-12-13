@@ -823,6 +823,48 @@ def stats(conn: sqlite3.Connection, doctor_id: int | None = None) -> dict:
     }
 
 
+def _stored_utc(ts: str) -> str:
+    """ISO time from the browser (any offset) to the 'YYYY-MM-DD HH:MM:SS' UTC text visits use."""
+    # A "+05:30" offset in an unencoded URL arrives as " 05:30"; put the plus back.
+    ts = ts.strip().replace(" ", "+") if "T" in ts else ts.strip()
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise VisitError("Invalid date", 422) from exc
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
+
+
+VISIT_LOG_MAX_DAYS = 92
+
+
+def visits_between(conn: sqlite3.Connection, start: str, end: str) -> list[dict]:
+    """Done visits (approved or given), approved in [start, end), newest first: the day-by-day
+    visit log. The browser sends its own midnights, so days follow IST without server maths."""
+    lo, hi = _stored_utc(start), _stored_utc(end)
+    if hi <= lo:
+        raise VisitError("The end date must be after the start date", 422)
+    span = datetime.fromisoformat(hi) - datetime.fromisoformat(lo)
+    if span > timedelta(days=VISIT_LOG_MAX_DAYS):
+        raise VisitError(f"Pick at most {VISIT_LOG_MAX_DAYS} days at a time", 422)
+    rows = conn.execute(
+        """SELECT v.id, v.state, v.token, v.reason, v.complaints, v.approved_at, v.given_at,
+                  v.fee_paise, v.parent_visit_id, v.doctor_id,
+                  p.id AS patient_id, p.name, p.phone, p.age, p.sex,
+                  (SELECT GROUP_CONCAT(m.brand, ', ') FROM rx_item i
+                     JOIN medicine m ON m.id = i.medicine_id
+                     WHERE i.visit_id = v.id) AS medicines
+           FROM visit v JOIN patient p ON p.id = v.patient_id
+           WHERE v.clinic_id = ? AND v.state IN ('approved', 'given')
+             AND v.approved_at >= ? AND v.approved_at < ?
+           ORDER BY v.approved_at DESC, v.id DESC""",
+        (cid(), lo, hi),
+    ).fetchall()
+    names = {d["id"]: d["name"] for d in auth.doctors(conn)}
+    return [dict(r) | {"doctor": names.get(r["doctor_id"])} for r in rows]
+
+
 def patients_list(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
         """SELECT p.id, p.name, p.phone, p.age, p.sex, p.consent_at, p.language, p.reminder_mode,

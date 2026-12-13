@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app import config
@@ -295,6 +295,15 @@ def stats(staff: Annotated[dict, Depends(require("compounder", "doctor"))]):
 @router.get("/patients", dependencies=[Depends(require())])
 def patients():
     return _run(service.patients_list)
+
+
+@router.get("/visit-log", dependencies=[Depends(require())])
+def visit_log(
+    start: Annotated[str, Query(description="ISO time with offset, e.g. the IST midnight")],
+    end: Annotated[str, Query(description="ISO time with offset, exclusive")],
+):
+    """Done visits between two times, newest first: the Patients page's day-by-day log."""
+    return _run(service.visits_between, start, end)
 
 
 @router.get(
