@@ -25,6 +25,7 @@ from app.modules.reminders import agent, audio, intents, lines
 from app.modules.visits import interfaces as visits
 from app.providers import groq, twilio
 from app.providers.base import ProviderUnavailable
+from app.tenant import cid
 
 log = logging.getLogger("parchi.reminders")
 C = config.CLINIC_ID
@@ -741,6 +742,47 @@ def history(conn: sqlite3.Connection, patient_id: int) -> dict:
         "times": times_of(p),
         "events": events,
         "counts": counts,
+    }
+
+
+def visit_summary(conn: sqlite3.Connection, visit_id: int) -> dict:
+    """What the patient took and missed on one parchi, medicine by medicine, from dose_event."""
+    v = visits.visit(conn, visit_id)
+    rows = conn.execute(
+        """SELECT rx_item_id, outcome, COUNT(*) AS n FROM dose_event
+           WHERE visit_id = ? AND clinic_id = ? GROUP BY rx_item_id, outcome""",
+        (visit_id, cid()),
+    ).fetchall()
+    by_item: dict[int, dict[str, int]] = {}
+    for r in rows:
+        by_item.setdefault(r["rx_item_id"], {})[r["outcome"]] = r["n"]
+    meds = []
+    for i in v["items"]:
+        if not i.get("brand"):
+            continue
+        c = by_item.get(i["id"], {})
+        taken = c.get("taken", 0)
+        said_no = c.get("not_taken", 0)
+        missed = c.get("not_answered", 0) + c.get("unclear", 0) + c.get("not_yet", 0)
+        meds.append(
+            {
+                "medicine": i["brand"],
+                "dose": i.get("dose") or "",
+                "taken": taken,
+                "not_taken": said_no,
+                "missed": missed,
+                "asked": taken + said_no + missed,
+            }
+        )
+    total = {k: sum(m[k] for m in meds) for k in ("taken", "not_taken", "missed", "asked")}
+    return {
+        "visit_id": visit_id,
+        "patient_id": v["patient_id"],
+        "name": v["patient"]["name"] or "",
+        "phone": v["patient"]["phone"],
+        "feeling": v.get("feeling"),
+        "medicines": meds,
+        "total": total,
     }
 
 

@@ -5,6 +5,7 @@ from app import tenant
 from app.db import session
 from app.modules.auth.interfaces import require
 from app.modules.documents import pdf, service
+from app.modules.reminders import interfaces as reminders
 from app.modules.visits import interfaces as visits
 
 router = APIRouter(tags=["documents"])
@@ -71,3 +72,13 @@ def slip_pdf(token: str):
         media_type="application/pdf",
         headers={"Content-Disposition": f'inline; filename="Appointment-{fields["token"]}.pdf"'},
     )
+
+
+@router.get("/s/{token}", response_class=HTMLResponse)
+def summary_page(token: str):
+    """The patient's medicine summary. Signed, expiring, its own link kind."""
+    visit_id = service.check_token(token, "summary")
+    if visit_id is None:
+        raise HTTPException(status_code=404, detail="This link has expired or is not valid")
+    with session() as conn, tenant.use(visits.clinic_of_visit(conn, visit_id) or 0):
+        return service.render_summary(conn, reminders.visit_summary(conn, visit_id))

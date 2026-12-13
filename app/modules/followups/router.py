@@ -35,6 +35,11 @@ def board():
     return _run(service.board)
 
 
+@router.get("/patient-summaries", dependencies=[Depends(require("doctor"))])
+def patient_summaries():
+    return _run(service.summaries)
+
+
 @router.post("/followups/{visit_id}/book", dependencies=[Depends(require("compounder"))])
 def book(visit_id: int, body: Booking):
     return _run(service.book, visit_id, body.slot_date, body.session)

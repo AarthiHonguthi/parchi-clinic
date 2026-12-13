@@ -119,3 +119,5 @@ this records what is left.
 - [ ] Uploaded mp3/m4a whole recordings still use Groq; convert to WAV server-side to use Sarvam.
 - [x] Pharmacist can add extra medicines while packing, with prices and a total; Ready bills them and updates stock (plan 0016).
 - [ ] Clinic to verify the prices in `seed/shelf.json` (approximate MRP per tablet / bottle / tube).
+- [x] Check-in answer sends a taken/missed medicine summary on WhatsApp; doctor Patients tab links to it (plan 0017).
+- [ ] If the frontend runs on Vercel, add a `/s/:path*` rewrite to Render in its vercel.json.

@@ -36,6 +36,12 @@ def slip_token(visit_id: int, days: int = LINK_DAYS) -> str:
     return f"{visit_id}.{exp}.{auth.sign(f'slip:{visit_id}:{exp}')}"
 
 
+def summary_token(visit_id: int, days: int = LINK_DAYS) -> str:
+    """Signed link to a visit's medicine summary. Its own kind, so it never opens a parchi."""
+    exp = int(time.time()) + days * 86400
+    return f"{visit_id}.{exp}.{auth.sign(f'summary:{visit_id}:{exp}')}"
+
+
 def _clinic(conn: sqlite3.Connection) -> dict:
     row = conn.execute("SELECT * FROM clinic WHERE id = ?", (cid(),)).fetchone()
     return dict(row) if row else {"name": "Clinic", "doctor_name": "", "address": ""}
@@ -107,3 +113,35 @@ def render(conn: sqlite3.Connection, v: dict, for_patient: bool = False) -> str:
 
 def clinic(conn: sqlite3.Connection) -> dict:
     return _clinic(conn)
+
+
+def render_summary(conn: sqlite3.Connection, summary: dict) -> str:
+    """A phone-friendly page: for each medicine, doses taken, said no, missed."""
+    e = html.escape
+    c = _clinic(conn)
+    t = summary["total"]
+    rows = "".join(
+        f"<tr><td><b>{e(m['medicine'])}</b><div class=\"muted\">{e(m['dose'])}</div></td>"
+        f'<td class="n">{m["taken"]}</td><td class="n">{m["not_taken"]}</td>'
+        f'<td class="n">{m["missed"]}</td></tr>'
+        for m in summary["medicines"]
+    )
+    feeling = {"ok": "Feeling better", "not_ok": "Not better yet, free revisit offered"}.get(
+        summary.get("feeling") or "", "No answer yet"
+    )
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medicine summary {e(summary["name"] or summary["phone"])}</title>
+<link rel="stylesheet" href="/static/css/parchi.css"></head><body>
+<div class="sheet">
+  <header>
+    <div><h1>{e(c["name"])}</h1>
+      <div class="muted">Medicine summary, parchi #{summary["visit_id"]}</div></div>
+    <div style="text-align:right"><b>{e(summary["name"] or "Patient")}</b>
+      <div class="muted">{e(feeling)}</div></div>
+  </header>
+  <p><b>{t["taken"]}</b> taken · <b>{t["not_taken"]}</b> said no · <b>{t["missed"]}</b> missed
+    or not answered, out of {t["asked"]} reminders.</p>
+  <table><tr><th>Medicine</th><th>Taken</th><th>Said no</th><th>Missed</th></tr>{rows}</table>
+  <footer><div class="muted">From the patient's own answers to the dose reminders.</div></footer>
+</div></body></html>"""

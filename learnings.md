@@ -163,3 +163,8 @@ comparison on real clinic recordings before the demo.
 **Context:** phone test. After a clear "haan le li", Saathi read it back and asked "sahi hai?"; it felt like she had not listened. "Koi baat nahi, aage badhte hain" sounded cold when a dose was missed.
 **Decision / Learning:** the call closes as soon as every medicine has a clear answer. Missed or later gets a caring line with the medicine ("Koi baat nahi, aisa ho jaata hai. Ab yaad aa gaya hai, to abhi le lijiye"), taken gets praise, unclear gets "dawai samay par zaroor lijiyega". The read-back phase and its right/wrong words are gone.
 **Do / Don't:** every new Roman Hindi word in lines.py needs a Devanagari spelling in hindi_voice.WORDS (test_hindi_voice fails otherwise).
+
+## 2026-12-13: check-in summary
+**Context:** the course-end check-in only said thanks. Patients and the doctor had no view of which doses were taken or missed.
+**Decision / Learning:** answering the check-in now also sends a per-medicine "li / chhooti" text built from dose_event; the doctor's Patients tab links to the same data at a signed `/s/{token}` page. Missed counts not answered, unclear and "later".
+**Do / Don't:** keep the summary built from dose_event only; never guess a count when no reminder was answered.
