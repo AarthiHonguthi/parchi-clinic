@@ -58,7 +58,11 @@ def _save(conn: sqlite3.Connection, row_id: int, payload: dict) -> None:
 def steps_for(row: sqlite3.Row) -> tuple[str, ...]:
     """What to send for this row, in order."""
     if row["kind"] == "rx_voice_note":
-        return STEPS if json.loads(row["payload"]).get("pdf_url") else TEXT_STEPS
+        payload = json.loads(row["payload"])
+        if not payload.get("pdf_url"):
+            return TEXT_STEPS
+        # Then the link to the whole history, when there is a public address for it.
+        return (*STEPS, "history") if payload.get("history_url") else STEPS
     if row["kind"] == "checkin":
         # A check-in comes days later, outside WhatsApp's 24-hour window, where only an approved
         # template may go. With WA_CHECKIN_TEMPLATE its quick-reply buttons carry the answer;
@@ -142,6 +146,9 @@ def deliver(conn: sqlite3.Connection, row: sqlite3.Row, payload: dict) -> None:
                 else:
                     send(whatsapp.text_message(to, payload["voice_text"]))
                     payload["voice_sent_as"] = "text"
+        elif step == "history":
+            if payload.get("history_text"):
+                send(whatsapp.text_message(to, payload["history_text"]))
         elif step == "medicines":
             send(whatsapp.text_message(to, payload["medicines_text"]))
         elif step == "slip":

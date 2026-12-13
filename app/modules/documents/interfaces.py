@@ -4,6 +4,7 @@ from app.modules.documents import service
 
 __all__ = [
     "appointment_slip",
+    "history_link",
     "prescription_link",
     "prescription_pdf_link",
     "slip_pdf_link",
@@ -32,6 +33,11 @@ def appointment_slip(fields: dict) -> bytes:
     from app.modules.documents import pdf
 
     return pdf.slip(fields)
+
+
+def history_link(patient_id: int) -> str:
+    """Private link to the patient's whole medical history (always current). 90 days."""
+    return f"/h/{service.history_token(patient_id)}"
 
 
 def summary_link(visit_id: int) -> str:

@@ -121,3 +121,4 @@ this records what is left.
 - [ ] Clinic to verify the prices in `seed/shelf.json` (approximate MRP per tablet / bottle / tube).
 - [x] Check-in answer sends a taken/missed medicine summary on WhatsApp; doctor Patients tab links to it (plan 0017).
 - [ ] If the frontend runs on Vercel, add a `/s/:path*` rewrite to Render in its vercel.json.
+- [ ] History link across hospitals: one patient record over ABHA, so a doctor at another hospital sees every visit (plan 0018 is per hospital).

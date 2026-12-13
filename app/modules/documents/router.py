@@ -3,6 +3,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from app import tenant
 from app.db import session
+from app.modules.auth import interfaces as auth
 from app.modules.auth.interfaces import require
 from app.modules.documents import pdf, service
 from app.modules.reminders import interfaces as reminders
@@ -82,3 +83,39 @@ def summary_page(token: str):
         raise HTTPException(status_code=404, detail="This link has expired or is not valid")
     with session() as conn, tenant.use(visits.clinic_of_visit(conn, visit_id) or 0):
         return service.render_summary(conn, reminders.visit_summary(conn, visit_id))
+
+
+def _history_page(patient_id: int) -> str:
+    with session() as conn, tenant.use(visits.clinic_of_patient(conn, patient_id) or 0):
+        try:
+            p = visits.patient(conn, patient_id)
+        except visits.VisitError as exc:
+            raise HTTPException(status_code=404, detail="This link is not valid") from exc
+        done = visits.history(conn, patient_id)
+        summaries = {v["id"]: reminders.visit_summary(conn, v["id"]) for v in done}
+        doctors = {d["id"]: d["name"] for d in auth.doctors(conn)}
+        return service.render_history(conn, p, done, summaries, doctors)
+
+
+@router.get("/h/{token}", response_class=HTMLResponse)
+def history_page(token: str):
+    """The patient's whole history. Signed, expiring, its own link kind; built when opened, so
+    every new approved parchi shows at once. Only approved visits."""
+    patient_id = service.check_token(token, "history")
+    if patient_id is None:
+        raise HTTPException(status_code=404, detail="This link has expired or is not valid")
+    return _history_page(patient_id)
+
+
+@router.get(
+    "/api/patients/{patient_id}/history-link",
+    dependencies=[Depends(require("doctor", "pharmacist"))],
+)
+def history_link_for_staff(patient_id: int):
+    """A fresh patient link, so the doctor can open what the patient sees on WhatsApp."""
+    with session() as conn:
+        try:
+            visits.patient(conn, patient_id)
+        except visits.VisitError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    return {"url": f"/h/{service.history_token(patient_id)}"}

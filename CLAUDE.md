@@ -51,7 +51,7 @@ to make something pass. Fix the code instead, or raise the conflict explicitly.
     `app.modules.auth.interfaces`. Public on purpose: `/api/health`, `/api/auth/*`, the patient's
     phone demo (`/api/messages`, `/api/checkins/{id}/answer`, `/api/calls/*`, `/api/doses/{id}/
     answer`), the WhatsApp webhook (checked by Meta's signature), the Twilio voice webhooks
-    `/api/voice/*` (checked by Twilio's signature) and the signed, expiring links `/p/{token}` and `/r/{token}`. Hiding a
+    `/api/voice/*` (checked by Twilio's signature) and the signed, expiring links `/p/{token}`, `/r/{token}` and `/h/{token}` (the patient's history). Hiding a
     button is never the access check.
 15. **Every table carries `clinic_id`.** Multi-clinic later is a data change, not a migration.
 

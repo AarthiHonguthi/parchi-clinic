@@ -391,7 +391,8 @@ async function patientPage() {
   $("#page-title").textContent = "Patient record";
   const meds = h.visits.reduce((a, v) => a + v.items.length, 0);
   view().innerHTML = `<div class="grid" style="gap:18px">
-    <div class="row"><button class="btn sm ghost" id="back">← All patients</button><span class="spacer"></span>
+    <div class="row"><button class="btn sm ghost" id="back">← All patients</button>
+      <button class="btn sm ghost" id="h-link" title="The always-current history page the patient gets on WhatsApp">${icon("send")} Patient's history link</button><span class="spacer"></span>
       <span class="muted">${at + 1} of ${people.length}</span>
       <button class="btn sm ghost" id="prev" ${prev ? "" : "disabled"} title="${esc(prev?.name || "")}">‹ Previous</button>
       <button class="btn sm" id="next" ${next ? "" : "disabled"} title="${esc(next?.name || "")}">Next patient ›</button></div>
@@ -412,6 +413,12 @@ async function patientPage() {
     </div></div>`;
   if (S.role === "doctor") reminderCard($("#p-remind"), p.id);
   $("#back").onclick = () => go("patients");
+  $("#h-link").onclick = async () => {
+    try {
+      const r = await api("GET", `/api/patients/${p.id}/history-link`);
+      window.open(r.url, "_blank", "noopener");
+    } catch (e) { toast(e.message); }
+  };
   if (prev) $("#prev").onclick = () => go("patient", { patientId: prev.id });
   if (next) $("#next").onclick = () => go("patient", { patientId: next.id });
   $$("[data-copy]").forEach((b) => (b.onclick = async () => {

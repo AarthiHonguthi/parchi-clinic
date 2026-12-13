@@ -152,6 +152,10 @@ PATIENT_PACKS = {
         "greeting": "Namaste {name}. {clinic} se aapki dawai ki jaankari.",
         "pdf_text": "Aapki parchi (PDF). Ye link 7 din tak chalega.",
         "pdf_caption": "Aapki parchi. Agli baar saath laayein.",
+        "history_text": (
+            "Aapki poori medical history, har nayi parchi ke saath update hoti hai. "
+            "Kisi bhi doctor ko dikhayein:"
+        ),
         "packets": "Aapki dawai, packet number ke saath",
         "later": "Kuch dawai baad mein milegi, clinic aapko batayega.",
         "days_word": "din",
@@ -189,6 +193,7 @@ PATIENT_PACKS = {
         "greeting": "నమస్తే {name}. {clinic} నుండి మీ మందుల వివరాలు.",
         "pdf_text": "మీ పర్చీ (PDF). ఈ లింక్ 7 రోజులు పనిచేస్తుంది.",
         "pdf_caption": "మీ పర్చీ. తదుపరి సారి తీసుకురండి.",
+        "history_text": "మీ పూర్తి వైద్య చరిత్ర, ప్రతి కొత్త పర్చీతో అప్‌డేట్ అవుతుంది. ఏ డాక్టర్‌కైనా చూపించండి:",
         "packets": "మీ మందులు, ప్యాకెట్ నంబర్‌తో",
         "later": "కొన్ని మందులు తర్వాత అందుతాయి, క్లినిక్ మీకు తెలియజేస్తుంది.",
         "days_word": "రోజులు",
@@ -226,6 +231,9 @@ PATIENT_PACKS = {
         "greeting": "Hello {name}. Your medicines from {clinic}.",
         "pdf_text": "Your parchi (PDF). This link works for 7 days.",
         "pdf_caption": "Your parchi. Please bring it on your next visit.",
+        "history_text": (
+            "Your full medical history. It updates with every new parchi. " "Show it to any doctor:"
+        ),
         "packets": "Your medicines, with packet numbers",
         "later": "Some medicines will come later; the clinic will tell you.",
         "days_word": "days",

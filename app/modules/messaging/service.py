@@ -65,6 +65,15 @@ def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
         {"url": documents.prescription_link(visit["id"]), "name": f"Parchi-{visit['id']}.pdf"},
     )
     _add(conn, p["id"], visit["id"], "voice", voice_text, {"language": texts["voice_lang"]})
+    history = documents.history_link(p["id"])
+    _add(
+        conn,
+        p["id"],
+        visit["id"],
+        "history",
+        texts["history_text"],
+        {"url": history, "name": "Medical history"},
+    )
     _add(
         conn,
         p["id"],
@@ -80,6 +89,11 @@ def prescription_given(conn: sqlite3.Connection, visit: dict) -> None:
     payload["pdf_url"] = config.public_url(documents.prescription_pdf_link(visit["id"]))
     payload["pdf_name"] = f"Parchi-{visit['id']}.pdf"
     payload["closing"] = closing
+    # The always-current history page, after the parchi and voice note (needs a public link).
+    history_url = config.public_url(history)
+    if history_url:
+        payload["history_url"] = history_url
+        payload["history_text"] = f"{texts['history_text']}\n{history_url}"
     # The worker fills {when} with the moment the PDF goes out (IST).
     payload["thanks"] = (
         f"Hi {p['name'] or 'there'}, thank you for visiting {clinic['name']} on {{when}}."

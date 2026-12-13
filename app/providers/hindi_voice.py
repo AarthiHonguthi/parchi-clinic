@@ -43,13 +43,16 @@ WORDS = {
     "diya": "दिया", "hi": "ही", "jaata": "जाता", "kiya": "किया", "lena": "लेना", "leni": "लेनी",
     "lete": "लेते", "lijiyega": "लीजिएगा", "liye": "लिए", "mat": "मत", "rahiye": "रहिए",
     "sunai": "सुनाई", "taraf": "तरफ़", "thodi": "थोड़ी", "wo": "वो",
+    # The history link message
+    "bhi": "भी", "dikhayein": "दिखाएं", "har": "हर", "hoti": "होती", "kisi": "किसी",
+    "ko": "को", "nayi": "नई", "poori": "पूरी",
     # Medicine colours (medicine.colour)
     "safed": "सफ़ेद", "laal": "लाल", "peeli": "पीली", "gulabi": "गुलाबी", "narangi": "नारंगी",
 }  # fmt: skip
 
 # Words Hindi speakers say in English; the voice reads them as English.
 KEEP_ENGLISH = {"automatic", "call", "capsule", "clinic", "link", "number", "packet", "pdf",
-                "phone", "syrup", "ml"}  # fmt: skip
+                "phone", "syrup", "ml", "doctor", "history", "medical", "update"}  # fmt: skip
 
 
 def spoken(text: str) -> str:
