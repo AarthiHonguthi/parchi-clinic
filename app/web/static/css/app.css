@@ -651,3 +651,12 @@ input::placeholder, textarea::placeholder { color: #a3adba; opacity: 1; font-sty
 .call[data-state="ringing"] #call-hangup { display: none; }
 .call[data-state="live"] #call-accept, .call[data-state="live"] #call-decline { display: none; }
 .call[data-state="live"] .call-answers { display: flex; }
+
+/* Patient search on list pages. [hidden] must win over display:flex rows. */
+[data-find][hidden], [data-find-group][hidden] { display: none !important; }
+.search-box { position: relative; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.search-box svg { position: absolute; left: 11px; top: 12px; width: 16px; height: 16px; color: #8a94a3; pointer-events: none; }
+.search-box input { width: 260px; max-width: 100%; padding-left: 34px; }
+.card-h .search-box { margin-left: auto; }
+.card-h .search-box input { width: 220px; padding-top: 7px; padding-bottom: 7px; }
+.card-h .search-box svg { top: 9px; }

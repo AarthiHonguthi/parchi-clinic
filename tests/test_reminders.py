@@ -602,3 +602,24 @@ def test_send_now_replaces_a_whatsapp_reminder_still_waiting(client):
     assert second["id"] != first["id"] and second["status"] == "sent"
     h = client.get(f"/api/reminders/patient/{pid}").json()
     assert [e["outcome"] for e in h["events"]] == ["not_answered"]  # the first one, closed
+
+
+def test_live_list_is_newest_dose_time_first_not_insert_order(client):
+    """13 Dec: seeded reminders with higher ids but older dose times filled the 20-row panel and
+    hid the call that had just happened. The panel orders by dose time."""
+    pid, _ = approved(client, phone="9876500077", name="Order")
+    client.post(f"/api/reminders/patient/{pid}/send-now")
+    with db.session() as conn:
+        vid = conn.execute("SELECT visit_id FROM reminder WHERE patient_id = ?", (pid,)).fetchone()
+        for days_ago in range(1, 25):  # inserted after, so higher ids, but days older
+            conn.execute(
+                """INSERT INTO reminder (clinic_id, visit_id, patient_id, due_at, slot, kind,
+                   item_ids, status) VALUES (1, ?, ?, datetime('now', ?), 'morning', 'dose',
+                   '[]', 'done')""",
+                (vid["visit_id"], pid, f"-{days_ago} days"),
+            )
+    live = client.get("/api/reminders/live").json()
+    assert len(live) == 20
+    assert live[0]["status"] == "calling"  # the one just started is on top
+    dues = [r["due_at"] for r in live]
+    assert dues == sorted(dues, reverse=True)

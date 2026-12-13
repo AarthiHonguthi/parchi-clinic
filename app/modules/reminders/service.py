@@ -787,11 +787,13 @@ def visit_summary(conn: sqlite3.Connection, visit_id: int) -> dict:
 
 
 def live(conn: sqlite3.Connection) -> list[dict]:
-    """Reminders going on now and the last few finished, for the Reminders panel."""
+    """Reminders going on now and the last few finished, for the Reminders panel. Newest dose
+    time first: row ids follow insert order, and reminders for a whole course are inserted at
+    approve (or by the demo seed), so ordering by id would bury today's real calls."""
     rows = conn.execute(
         """SELECT * FROM reminder WHERE clinic_id = ? AND kind = 'dose'
            AND status NOT IN ('pending', 'skipped', 'late')
-           ORDER BY id DESC LIMIT 20""",
+           ORDER BY due_at DESC, id DESC LIMIT 20""",
         (C,),
     ).fetchall()
     out = []
@@ -818,6 +820,7 @@ def live(conn: sqlite3.Connection) -> list[dict]:
                 "reminder_id": r["id"],
                 "patient_id": r["patient_id"],
                 "name": p["name"],
+                "phone": p["phone"],
                 "mode": p["reminder_mode"],
                 "slot": r["slot"],
                 "due_at": r["due_at"],
