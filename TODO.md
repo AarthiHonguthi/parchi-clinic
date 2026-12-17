@@ -122,3 +122,6 @@ this records what is left.
 - [x] Check-in answer sends a taken/missed medicine summary on WhatsApp; doctor Patients tab links to it (plan 0017).
 - [ ] If the frontend runs on Vercel, add a `/s/:path*` rewrite to Render in its vercel.json.
 - [ ] History link across hospitals: one patient record over ABHA, so a doctor at another hospital sees every visit (plan 0018 is per hospital).
+- [x] Audit fixes: counts match lists, IST "today", approval gate back, doctor owns started visits, receive stock, sidebar badges on every page, HLD redrawn (docs/hld.html → docs/hld.png).
+- [ ] Follow-ups "Booked" still lists past bookings where the patient never came; mark them no-show automatically.
+- [ ] The pitch deck PDF still has the old HLD image; replace it with docs/hld.png.

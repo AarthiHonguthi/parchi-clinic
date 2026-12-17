@@ -1,6 +1,6 @@
 import os
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 
@@ -96,3 +96,18 @@ def now() -> datetime:
 
 def today() -> date:
     return now().date()
+
+
+IST = timedelta(hours=5, minutes=30)
+
+
+def today_ist() -> date:
+    """The clinic's calendar day (India). Storage stays UTC; days people see are India days."""
+    return (now() + IST).date()
+
+
+def ist_date(ts: str | None) -> date | None:
+    """Stored UTC 'YYYY-MM-DD HH:MM:SS' to the IST calendar day (rule 13: convert for display)."""
+    if not ts:
+        return None
+    return (datetime.fromisoformat(ts.replace(" ", "T")) + IST).date()

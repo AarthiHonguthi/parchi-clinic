@@ -168,3 +168,8 @@ comparison on real clinic recordings before the demo.
 **Context:** the course-end check-in only said thanks. Patients and the doctor had no view of which doses were taken or missed.
 **Decision / Learning:** answering the check-in now also sends a per-medicine "li / chhooti" text built from dose_event; the doctor's Patients tab links to the same data at a signed `/s/{token}` page. Missed counts not answered, unclear and "later".
 **Do / Don't:** keep the summary built from dose_event only; never guess a count when no reminder was answered.
+
+## 2026-12-13: counts must use the same filter as the list under them
+**Context:** an audit found "3 in queue" over an empty queue list, "Done today 0" while two visits were approved, and "Today, 7:29 pm" for a visit from last night.
+**Decision / Learning:** a stat and its list now read the same query (queue = queued + recording + draft; done = approved by approved_at). "Today" is the India day in SQL (`date(x, '+330 minutes') = date('now', '+330 minutes')`) and calendar days in `when()`, not 24-hour blocks. Starting an unassigned visit gives it to that doctor. The approval gate (409 unless every row is green) is back.
+**Do / Don't:** when adding a number to a screen, reuse the list's query; never compare `date(x) = date('now')` on UTC text.

@@ -43,6 +43,7 @@ function shell() {
   const r = ROLES[S.role];
   $("#nav").innerHTML = r.nav.map(([id, label, ic]) => `<a data-page="${id}" class="${S.page === id ? "on" : ""}">${icon(ic)}<span>${label}</span><span class="count" data-count="${id}" hidden></span></a>`).join("");
   $$("#nav a").forEach((a) => (a.onclick = () => { document.body.classList.remove("nav-open"); go(a.dataset.page); }));
+  counts(S.counts || {});
   $("#menu").onclick = () => document.body.classList.toggle("nav-open");
   $("#backdrop").onclick = () => document.body.classList.remove("nav-open");
   $("#who").innerHTML = `${avatar(staffName(S.role))}<div style="min-width:0"><b>${esc(staffName(S.role))}</b><span class="muted">${r.title} · ${esc(S.me?.staff_id || "")}</span></div>
@@ -64,14 +65,28 @@ function shell() {
 }
 
 function counts(map) {
+  S.counts = { ...(S.counts || {}), ...map };
   Object.entries(map).forEach(([page, n]) => {
     const el = $(`[data-count="${page}"]`);
     if (el) { el.hidden = !n; el.textContent = n; }
   });
 }
 
+// The sidebar badges for this role, fetched fresh on every page so they never go missing.
+async function refreshCounts() {
+  try {
+    if (S.role === "doctor") counts({ consult: (await api("GET", "/api/queue")).length });
+    else if (S.role === "pharmacist") counts({ packing: (await api("GET", "/api/pharmacy/packing")).length });
+    else if (S.role === "compounder") {
+      const [fu, refs] = await Promise.all([api("GET", "/api/followups"), api("GET", "/api/referrals")]);
+      counts({ followups: fu.needs_booking.length, referrals: refs.filter((r) => r.status === "needs_consent").length });
+    }
+  } catch { /* badges are a hint; the page itself still loads */ }
+}
+
 async function draw() {
   shell();
+  refreshCounts();
   view().classList.toggle("wide", S.page === "schedule");
   const pages = {
     compounder: { dashboard: compounderHome, schedule: schedulePage, register: registerPage, followups: followupsPage, reminders: remindersPage, referrals: referralsPage, patients: patientsPage },
@@ -126,12 +141,13 @@ async function compounderHome() {
     <div class="grid g-hero">
       ${hero(`${greeting()}, <span>${esc(firstName("compounder"))}</span>`, "Phone and name together are the patient: one family phone can hold several patients. Ask for consent once, and nothing is recorded until they say yes.",
         `<button class="btn lg" id="h-reg">${icon("userPlus")} Register patient</button>`, "userPlus")}
-      <div class="card"><div class="card-h"><h2>Waiting for the doctor</h2><span class="badge blue">${q.length}</span></div>${queueList(q.slice(0, 4))}</div>
+      <div class="card"><div class="card-h"><h2>Waiting for the doctor</h2><span class="badge blue">${q.length}</span></div>${queueList(q.slice(0, 4))}
+        ${q.length > 4 ? `<a class="link" id="h-more" style="display:block;margin-top:10px">+ ${q.length - 4} more waiting · see all patients</a>` : ""}</div>
     </div>
     <div class="grid g-stats">
       ${statCard(st.registered_today, "New patients today", "userPlus", "t-blue")}
       ${statCard(st.waiting + st.in_consultation, "In queue", "clock", "t-yellow")}
-      ${statCard(st.given_today, "Done today", "checkCircle", "t-green")}
+      ${statCard(st.approved_today, "Done today", "checkCircle", "t-green")}
       ${statCard(st.patients, "Patients on record", "users", "t-violet")}
     </div>
     <div class="card"><div class="card-h"><h2>Recent patients</h2><a id="all">View all</a></div>${patientRows(people.slice(0, 5))}</div>
@@ -143,7 +159,9 @@ async function compounderHome() {
       Other hospitals refer patients to you with the Hospital ID.</p>`;
   }).catch(() => {});
   $("#h-reg").onclick = () => go("register");
-  $("#all").onclick = () => go("patients");
+  const allPatients = () => { if (S.plog) S.plog.tab = "all"; go("patients"); };
+  $("#all").onclick = allPatients;
+  if ($("#h-more")) $("#h-more").onclick = allPatients;
 }
 
 async function registerPage() {
@@ -317,6 +335,7 @@ function patientRows(people) {
 }
 
 const canOpen = () => ["doctor", "pharmacist"].includes(S.role);
+const istDay = (ts) => (ts ? ymd(new Date(ts.replace(" ", "T") + "Z")) : "");
 
 // Patients page: everyone on record, or the done visits day by day for a chosen date range.
 const fromYmd = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
@@ -427,7 +446,7 @@ async function patientPage() {
       <button class="btn sm" id="next" ${next ? "" : "disabled"} title="${esc(next?.name || "")}">Next patient ›</button></div>
     <div class="card"><div class="row" style="flex-wrap:nowrap">${avatar(p.name || p.phone)}
       <div><h2 style="font-size:20px">${esc(p.name || "Unnamed")}</h2>
-      <div class="muted">${esc([p.age, p.sex].filter(Boolean).join(" · "))} · ${esc(p.phone)} · consent ${p.consent_at ? "given " + esc(p.consent_at.slice(0, 10)) : "not given"}</div></div></div></div>
+      <div class="muted">${esc([p.age, p.sex].filter(Boolean).join(" · "))} · ${esc(p.phone)} · consent ${p.consent_at ? "given " + esc(istDay(p.consent_at)) : "not given"}</div></div></div></div>
     <div class="grid g-stats">
       ${statCard(h.visits.length, "Visits", "calendar", "t-blue")}
       ${statCard(meds, "Medicines prescribed", "pill", "t-brand")}
@@ -519,7 +538,7 @@ async function remindersPage() {
   const withRx = people.filter((p) => p.visits > 0);
   view().innerHTML = `<div class="grid" style="gap:18px">
     <div class="row"><span class="spacer"></span>${searchBox("reminders")}</div>
-    <div class="card"><div class="card-h">${icon("bell")}<h2>Reminders going on</h2><span class="muted" style="margin-left:auto">Updates by itself</span></div>
+    <div class="card"><div class="card-h">${icon("bell")}<h2>Reminders going on</h2><span class="muted" style="margin-left:auto">Latest 20 · updates by itself</span></div>
       <div id="r-live">${liveRows(live)}</div></div>
     <div class="card"><div class="card-h">${icon("users")}<h2>How each patient wants reminders</h2></div>
       ${withRx.length ? `<table><tr><th>Patient</th><th>How</th><th>Morning · Afternoon · Night</th><th></th></tr>${withRx.map((p) => `<tr data-find="${findKey(p.name, p.phone)}"><td><b>${esc(p.name || "Unnamed")}</b><div class="muted">${esc(p.phone)}</div></td>
@@ -545,7 +564,7 @@ async function refreshLive() {
 }
 
 function liveRows(live) {
-  if (!live.length) return empty("bell", "No reminders yet. Press \"Send reminder now\" for a patient below.");
+  if (!live.length) return empty("bell", "No reminders yet. Press \"Test now\" for a patient below.");
   const status = { calling: '<span class="badge blue">Calling</span>', sent: '<span class="badge yellow">Waiting for reply</span>', done: '<span class="badge green">Done</span>' };
   return `<table><tr><th>Patient</th><th>Dose time</th><th>How</th><th>Progress</th><th>Answers</th></tr>${live.map((r) => `<tr data-find="${findKey(r.name, r.phone)}">
     <td><b>${esc(r.name || "")}</b></td><td>${esc(SLOT_NAME[r.slot] || r.slot)} · ${esc(ist(r.due_at))}</td><td>${esc(REMIND_SHORT[r.mode] || r.mode)}</td>
@@ -555,7 +574,7 @@ function liveRows(live) {
 
 function visitCard(v) {
   return `<div class="card" style="margin-bottom:14px">
-    <div class="card-h">${icon("calendar")}<h2>${esc((v.approved_at || v.created_at || "").slice(0, 10))}</h2>${stateBadge(v.state)}
+    <div class="card-h">${icon("calendar")}<h2>${esc(istDay(v.approved_at || v.created_at))}</h2>${stateBadge(v.state)}
       <span class="muted" style="margin-left:auto">Parchi #${v.id}</span></div>
     <div class="grid g-2" style="gap:10px;margin-bottom:10px">
       <div><div class="muted">Complaints</div><b>${esc(v.complaints || "–")}</b></div>
@@ -615,6 +634,7 @@ async function followupsPage() {
 }
 
 // Referrals (compounder)
+const expired = (r) => Boolean(r.expires_at) && new Date(r.expires_at.replace(" ", "T") + "Z") < new Date();
 async function referralsPage() {
   const [refs, incoming] = await Promise.all([api("GET", "/api/referrals"), api("GET", "/api/referrals/incoming")]);
   const waiting = refs.filter((r) => r.status === "needs_consent");
@@ -630,15 +650,15 @@ async function referralsPage() {
         || empty("send", "No referrals waiting. The doctor adds one from the consultation.")}
     </div>
     <div class="card"><div class="card-h"><h2>Handed over</h2></div>
-      ${refs.filter((r) => r.status !== "needs_consent").map((r) => `<div class="fu-row" data-find="${findKey(r.name, r.phone)}">${head(r)}${r.status === "shared"
-        ? `<a class="btn sm ghost" href="${esc(r.url)}" target="_blank" rel="noopener">Open</a>` : '<span class="badge">Declined</span>'}</div>
-        ${r.status === "shared" ? `<div class="muted" style="margin-top:6px">Link sent on WhatsApp · expires ${onDate(r.expires_at)}</div>` : ""}</div>`).join("")
+      ${refs.filter((r) => r.status !== "needs_consent").map((r) => `<div class="fu-row" data-find="${findKey(r.name, r.phone)}">${head(r)}${r.status !== "shared" ? '<span class="badge">Declined</span>'
+        : expired(r) ? '<span class="badge">Link expired</span>' : `<a class="btn sm ghost" href="${esc(r.url)}" target="_blank" rel="noopener">Open</a>`}</div>
+        ${r.status === "shared" ? `<div class="muted" style="margin-top:6px">Link sent on WhatsApp · ${expired(r) ? "expired" : "expires"} ${onDate(r.expires_at)}</div>` : ""}</div>`).join("")
         || empty("send", "Nothing handed over yet.")}
     </div>
     <div class="card"><div class="card-h"><h2>Referred to us</h2><span class="badge blue">${incoming.length}</span></div>
       ${incoming.map((r) => `<div class="fu-row" data-find="${findKey(r.name, r.phone)}"><div class="row" style="flex-wrap:nowrap">${avatar(r.name || r.phone, "sm")}<div class="t" style="min-width:0"><b>${esc(r.name || r.phone)}</b>
         <div class="muted">From ${esc(r.from_name)} (${esc(r.from_code)}) · ${esc(r.reason)}</div><div class="muted">${esc(r.phone)}</div></div><span class="spacer"></span>
-        <a class="btn sm ghost" href="${esc(r.url)}" target="_blank" rel="noopener">Open summary</a></div></div>`).join("")
+        ${expired(r) ? '<span class="badge">Link expired</span>' : `<a class="btn sm ghost" href="${esc(r.url)}" target="_blank" rel="noopener">Open summary</a>`}</div></div>`).join("")
         || empty("send", "No patients referred here yet. Other hospitals use your Hospital ID.")}
     </div>
   </div>`;
@@ -671,11 +691,13 @@ async function doctorHome() {
   view().innerHTML = `<div class="grid" style="gap:18px">
     <div class="grid g-hero">
       ${hero(`${greeting()}, <span>${esc(staffName("doctor"))}</span>`,
-        next ? `${esc(next.name || next.phone)} is next. Talk normally; the parchi drafts itself from your own shelf, and nothing goes out until you approve.` : "No one is waiting right now.",
-        next ? `<button class="btn lg" id="h-next">${icon("mic")} Start consultation</button>` : "", "steth")}
+        !next ? "No one is waiting right now."
+          : next.state === "draft" ? `${esc(next.name || next.phone)}'s parchi is drafted and waiting for your check. Nothing goes out until you approve.`
+            : `${esc(next.name || next.phone)} is next. Talk normally; the parchi drafts itself from your own shelf, and nothing goes out until you approve.`,
+        next ? `<button class="btn lg" id="h-next">${icon(next.state === "draft" ? "clipboard" : "mic")} ${next.state === "draft" ? "Review the draft" : "Start consultation"}</button>` : "", "steth")}
       <div class="card" style="text-align:center"><div class="card-h"><h2>Drug-name accuracy</h2></div>
         <div class="ring" style="--p:${rate == null ? 0 : 100 - rate}"><div><span><b>${rate == null ? "–" : (100 - rate).toFixed(0) + "%"}</b><span class="muted">correct</span></span></div></div>
-        <div class="muted">${st.drug_name_corrections} of ${st.drafted_items + st.drug_name_corrections} drafted medicines changed by you</div></div>
+        <div class="muted">${st.drafted_items ? `${st.drug_name_corrections} of ${st.drafted_items} AI-drafted medicines changed by you` : "Shows after your first approved AI draft"}</div></div>
     </div>
     ${real ? `<div class="card real-call"><div class="real-ic">${icon("play")}</div>
       <div><b>Try a real visit: ${esc(real.name)}</b><div class="muted">A real doctor-patient recording in Telugu + English. Open it, tap "Use this recording", and watch the parchi draft itself.</div></div>
@@ -686,9 +708,9 @@ async function doctorHome() {
       ${statCard(st.registered_today, "New patients today", "userPlus", "t-yellow")}
       ${statCard(st.patients, "Patients on record", "users", "t-violet")}
     </div>
-    <div class="card"><div class="card-h"><h2>Today's queue</h2>${searchBox("queue")}<a id="h-open">Open consultation</a></div>${queueList(q.filter((v) => v.state === "queued"), true)}</div>
+    <div class="card"><div class="card-h"><h2>Queue</h2><span class="badge blue">${q.length}</span>${searchBox("queue")}<a id="h-open">Open consultation</a></div>${queueList(q, true)}</div>
   </div>`;
-  if (next) $("#h-next").onclick = () => go("consult", { visitId: next.id, autoListen: true });
+  if (next) $("#h-next").onclick = () => go("consult", { visitId: next.id, autoListen: next.state === "queued" });
   if (real) $("#h-real").onclick = async () => {
     try {
       const v = await api("POST", `/api/samples/${encodeURIComponent(real.name)}/visit`);
@@ -702,7 +724,8 @@ async function doctorHome() {
 
 async function consultPage() {
   const [q] = await Promise.all([api("GET", "/api/queue"), markReal()]);
-  const waiting = q.filter((x) => x.state === "queued");
+  // Everyone not yet approved: waiting, or started and left as a draft. Same list the "In queue" count uses.
+  const waiting = q;
   counts({ consult: waiting.length });
   if (!S.visitId && waiting.length) S.visitId = waiting[0].id;
   if (!S.visitId) { view().innerHTML = `<div class="card">${empty("steth", "No one is waiting. New patients appear here once the compounder registers them.")}</div>`; return; }
@@ -729,13 +752,13 @@ async function consultPage() {
   $$("[data-visit]").forEach((el) => (el.onclick = () => go("consult", { visitId: Number(el.dataset.visit) })));
   wireRefer(v);
   const box = $("#c-main");
-  if (v.state === "queued") {
-    box.innerHTML = `<div class="card hero" style="text-align:center;padding:40px 28px"><h2>Ready when you are</h2>
-      <p style="margin:8px auto 20px">Tap start and talk to ${esc(p.name || "the patient")} as you normally would. Only the transcript is kept; audio is deleted.</p>
-      <button class="btn lg" id="c-start">${icon("mic")} Start visit</button></div>`;
-    $("#c-start").onclick = async () => { try { await api("POST", `/api/visits/${v.id}/start`); S.autoListen = true; consultPage(); } catch (e) { toast(e.message); } };
-    if (S.autoListen) { S.autoListen = false; $("#c-start").click(); }
-  } else if (v.state === "recording") recording(v, box);
+  // A patient in the queue opens on the mic. So does a draft with no medicine yet: it cannot be
+  // approved, so the consultation is still going on. Done conversation leads back to the draft.
+  const nothingYet = v.state === "draft" && !v.items.length && S.draftOpen !== v.id;
+  S.autoListen = false;
+  if ((v.state === "queued" || nothingYet) && !p.consent_at) {
+    box.innerHTML = `<div class="card">${empty("mic", "No consent to record yet. The compounder asks the patient first.")}</div>`;
+  } else if (v.state === "queued" || nothingYet || v.state === "recording") recording(v, box);
   else if (v.state === "draft") draft(v, box);
   else box.innerHTML = `<div class="card">${empty("checkCircle", "Approved and sent to the pharmacist.")}</div>`;
 }
@@ -827,16 +850,24 @@ function recording(v, box) {
     <div class="q-label"><span class="dot"></span><b id="r-q">Tap the mic to start</b></div>
     <div class="muted" id="r-sub">Talk to the patient as you normally would.</div>
     <div class="row" style="justify-content:center;margin-top:22px">
-      <button class="btn lg" id="r-end" ${L.lines ? "" : "disabled"}>${icon("check")} Done conversation</button></div>
-    <div class="row" style="justify-content:center;margin-top:14px">
-      <div style="width:190px" title="Language of this visit"><select id="r-lang">${Object.entries(LANGS).map(([k, label]) => `<option value="${k}" ${k === speechLang() ? "selected" : ""}>${label}</option>`).join("")}</select></div>
-      <label class="btn sm ghost" style="margin:0;cursor:pointer">${icon("send")} Upload recording
+      <button class="btn lg" id="r-end" ${L.lines ? "" : "hidden"}>${icon("check")} Done conversation</button></div>
+    <div class="listen-foot">
+      <select id="r-lang" title="Language of this visit" aria-label="Language of this visit">${Object.entries(LANGS).map(([k, label]) => `<option value="${k}" ${k === speechLang() ? "selected" : ""}>${label}</option>`).join("")}</select>
+      <label class="btn sm ghost" title="Use an audio file instead of the mic">${icon("upload")} Upload audio
         <input type="file" id="r-file" accept="audio/*,.mp3,.m4a,.wav,.webm,.ogg,.aac" hidden></label></div>
     <div id="r-mine">${audioPlayer(v.id)}</div>
     <div id="r-sample"></div>
   </div>`;
   const card = $("#r-card");
   const bars = $$("#r-bars i");
+  // A queued (or empty draft) visit opens here too; it becomes "recording" on the server the
+  // first time the doctor taps the mic or adds a recording. The server checks consent.
+  let starting = null;
+  const begin = () => {
+    if (v.state === "recording") return Promise.resolve();
+    starting = starting || api("POST", `/api/visits/${v.id}/start`).then(() => { v.state = "recording"; }, (e) => { starting = null; throw e; });
+    return starting;
+  };
   let meter = null;
   let timer = null;
 
@@ -848,19 +879,25 @@ function recording(v, box) {
       $("#r-end").disabled = true;
       return;
     }
+    // One message at a time: what to do now, then how far along. "Paused" only after this
+    // session's mic was on; a visit reopened with earlier lines just says "continue".
     const quiet = (Date.now() - L.quietSince) / 1000;
-    const [q, msg] = S.rec ? quality(L.results, quiet) : ["idle", L.lines ? "Paused. Tap the mic to continue." : "Tap the mic to start"];
+    const idle = L.started ? "Paused. Tap the mic to continue." : L.lines ? "Tap the mic to continue" : "Tap the mic to start";
+    const [q, msg] = S.rec ? quality(L.results, quiet) : ["idle", idle];
     card.className = `card listen q-${q} ${S.rec ? "on" : "idle"}`;
     $("#r-q").textContent = msg;
     const secs = L.started ? Math.floor((Date.now() - L.started) / 1000) : 0;
     const clock = `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
-    $("#r-sub").textContent = S.rec || L.lines ? `${clock} · ${L.lines} thing${L.lines === 1 ? "" : "s"} heard` : "Talk to the patient as you normally would.";
+    const said = `${L.lines} sentence${L.lines === 1 ? "" : "s"} heard`;
+    $("#r-sub").textContent = L.started ? `${clock} · ${said}` : L.lines ? `${said} so far` : "Talk to the patient as you normally would.";
+    $("#r-end").hidden = !L.lines;
     $("#r-end").disabled = !L.lines;
   };
 
   const heard = async (text, unclear = false, voiceprint = null, t0 = null, t1 = null) => {
     L.results.push(Boolean(unclear));
     if (text || unclear) {
+      await begin();
       await postLine(v.id, { speaker: "auto", text, unclear, voiceprint, t0, t1 });
       L.lines += 1;
     }
@@ -880,9 +917,10 @@ function recording(v, box) {
     paint();
   };
 
-  $("#r-orb").onclick = () => {
+  $("#r-orb").onclick = async () => {
     if (L.busy) return;
     if (S.rec) return stop();
+    try { await begin(); } catch (e) { return toast(e.message); }
     L.started = L.started || Date.now();
     L.quietSince = Date.now();
     const listen = startListening((text, unclear, vp, t0, t1) => heard(text, unclear, vp, t0, t1), {
@@ -909,6 +947,7 @@ function recording(v, box) {
   const busy = (title, sub) => { L.busy = title ? [title, sub] : null; paint(); };
   const upload = async (file) => {
     if (file.size > 24 * 1024 * 1024) return toast("File is too big. Keep it under 24 MB.");
+    try { await begin(); } catch (e) { return toast(e.message); }
     if (S.rec) stop();
     keepAudio(v.id, file, file.name);
     $("#r-mine").innerHTML = audioPlayer(v.id);
@@ -952,6 +991,8 @@ function recording(v, box) {
 
   $("#r-end").onclick = async () => {
     stop();
+    try { await begin(); } catch (e) { return toast(e.message); }
+    S.draftOpen = v.id; // after Done the doctor sees the draft, even when no medicine was heard
     const b = $("#r-end");
     b.disabled = true;
     let wav = null;
@@ -1022,6 +1063,7 @@ function wireCorrection(v, box) {
 async function draft(v, box) {
   if (!S.shelf.length) S.shelf = await api("GET", "/api/shelf");
   const tally = ["green", "yellow", "red"].map((s) => [s, v.items.filter((i) => i.status === s).length]).filter(([, n]) => n);
+  const blocked = v.items.filter((i) => i.status !== "green");
   box.innerHTML = `<div class="card">
     <div class="card-h"><h2>Draft prescription</h2><button class="btn sm ghost" id="d-more" style="margin-left:auto">${icon("mic")} Record more</button>${v.voices ? `<span class="badge blue">${v.voices} voice${v.voices > 1 ? "s" : ""} heard</span>` : ""}${tally.map(([s, n]) => `<span class="badge ${s}">${n} ${s}</span>`).join("")}</div>
     ${audioPlayer(v.id)}
@@ -1039,7 +1081,8 @@ async function draft(v, box) {
     <div class="row" style="margin-top:6px;flex-wrap:nowrap"><div class="combo add-combo">
       <span class="combo-ic">${icon("pill")}</span><input id="d-add" placeholder="+ Add a medicine: type a name" autocomplete="off">
       <div class="combo-menu" hidden></div></div>
-      <span class="spacer"></span><button class="btn lg" id="d-ok" ${!v.items.length ? "disabled" : ""}>${icon("check")} Approve and send</button></div>
+      <span class="spacer"></span><button class="btn lg" id="d-ok" ${blocked.length || !v.items.length ? "disabled" : ""}>${icon("check")} Approve and send</button></div>
+    ${blocked.length ? `<p class="muted" style="text-align:right;margin:8px 0 0">Fix the yellow and red rows first (${blocked.map((i) => esc(i.brand || i.heard || "?")).join(", ")}): pick the right medicine, fill dose and days, or remove the row.</p>` : ""}
   </div>`;
   const patch = async (id, change) => { try { draft(await api("PATCH", `/api/visits/${v.id}/items/${id}`, change), box); } catch (e) { toast(e.message); } };
   $$("[data-opt]", box).forEach((b) => (b.onclick = () => patch(b.dataset.item, { medicine_id: Number(b.dataset.opt) })));
@@ -1323,7 +1366,7 @@ function packCard(v) {
   return `<div class="card" data-find="${findKey(v.patient.name, v.patient.phone)}"><div class="card-h">${avatar(v.patient.name)}<div><h2>${esc(v.patient.name || v.patient.phone)}</h2><span class="muted">${esc(v.patient.phone)} · approved ${when(v.approved_at)}</span></div>
       <span class="badge green" style="margin-left:auto">Approved by doctor</span></div>
     ${v.items.map((i) => `<div class="item"><span class="packet">${i.packet_no}</span>${medPhoto(i)}
-      <div class="t"><b>${esc(i.brand)} <span class="muted">× ${i.qty}</span></b><span class="muted">${esc(i.dose)} · ${esc(i.timing || "")} · ${i.days} days · batch ${esc(i.from_batch || "–")}</span>
+      <div class="t"><b>${esc(i.brand || i.heard || "Unnamed")} ${i.brand ? "" : '<span class="badge red">Not on shelf</span>'} <span class="muted">× ${i.qty}</span></b><span class="muted">${esc(i.dose)} · ${esc(i.timing || "")} · ${i.days} days · batch ${esc(i.from_batch || "–")}</span>
       ${low(i)}</div><span class="spacer"></span><div style="text-align:right">${price(i.price_paise, i.qty, i.in_stock)}</div></div>`).join("")}
     ${v.extras.map((x) => `<div class="item"><span class="packet" style="background:#e8efff;color:#2563eb">+</span>
       <div class="t"><b>${esc(x.brand)} <span class="badge">extra</span></b><span class="muted">batch ${esc(x.from_batch || "–")} · ${x.in_stock} in stock</span>${low(x)}</div>
@@ -1357,18 +1400,39 @@ async function give(visitId) {
 
 async function shelfPage() {
   const shelf = await api("GET", "/api/shelf");
-  view().innerHTML = `<div class="card"><div class="card-h"><h2>Clinic shelf</h2><span class="badge">${shelf.length} medicines</span></div>
+  // The pharmacist puts a new delivery on the shelf: one batch, one +qty row in the stock log.
+  const receive = S.role !== "pharmacist" ? "" : `<div class="card" style="margin-bottom:18px"><div class="card-h">${icon("package")}<h2>Receive stock</h2>
+      <span class="muted" style="margin-left:auto">A delivery arrived? Add it here. It goes into the stock log.</span></div>
+    <div class="row" style="gap:10px;align-items:flex-end">
+      <div style="min-width:200px;flex:2"><label for="rv-med">Medicine</label><select id="rv-med">${[...shelf].sort((x, y) => (x.low === y.low ? x.brand.localeCompare(y.brand) : x.low ? -1 : 1))
+        .map((m) => `<option value="${m.id}">${esc(m.brand)}${m.low ? ` (low: ${m.stock} left)` : ""}</option>`).join("")}</select></div>
+      <div style="flex:1"><label for="rv-batch">Batch no.</label><input id="rv-batch" placeholder="e.g. B-2711" maxlength="30"></div>
+      <div style="flex:1"><label for="rv-exp">Expiry</label><input type="date" id="rv-exp" min="${ymd(new Date())}"></div>
+      <div style="flex:1"><label for="rv-qty">Units</label><input type="number" id="rv-qty" min="1" max="10000" placeholder="e.g. 100"></div>
+      <button class="btn" id="rv-go">${icon("plus")} Add to shelf</button></div></div>`;
+  view().innerHTML = `${receive}<div class="card"><div class="card-h"><h2>Clinic shelf</h2><span class="badge">${shelf.length} medicines</span></div>
     <table><tr><th>Medicine</th><th>Salt</th><th>Batches (oldest expiry first)</th><th>Stock</th><th class="num">Price</th></tr>
     ${shelf.map((m) => `<tr><td><div class="row" style="flex-wrap:nowrap">${medPhoto(m)}<div><b>${esc(m.brand)}</b><div class="muted">${esc(m.strength || "")} · ${esc(m.form)}</div></div></div></td>
       <td class="muted">${esc(m.salt)}</td>
       <td>${m.batches.map((b) => `<span class="badge ${b.expired ? "red" : "brand"}" title="${b.qty} units">${esc(b.batch_no)} · ${b.expired ? "EXPIRED" : esc(b.expiry.slice(0, 7))}</span>`).join(" ")}</td>
       <td><div class="row" style="flex-wrap:nowrap"><div class="bar ${m.low ? "low" : ""}"><i style="width:${Math.min(100, (100 * m.stock) / Math.max(1, m.reorder_level * 4))}%"></i></div>
         <b class="${m.low ? "" : ""}" style="${m.low ? "color:var(--red-strong)" : ""}">${m.stock}</b></div></td><td class="num">${rupees(m.price_paise)}</td></tr>`).join("")}</table></div>`;
+  if (!$("#rv-go")) return;
+  $("#rv-go").onclick = async () => {
+    const med = shelf.find((m) => m.id === Number($("#rv-med").value));
+    const body = { batch_no: $("#rv-batch").value.trim(), expiry: $("#rv-exp").value, qty: Number($("#rv-qty").value) };
+    if (!body.batch_no || !body.expiry || !body.qty) { toast("Fill batch number, expiry and units"); return; }
+    try {
+      const m = await api("POST", `/api/shelf/medicines/${med.id}/batches`, body);
+      toast(`${m.brand}: +${body.qty} added. ${m.stock} on the shelf now.`);
+      shelfPage();
+    } catch (e) { toast(e.message); }
+  };
 }
 
 async function ledgerPage() {
   const rows = await api("GET", "/api/shelf/ledger");
-  view().innerHTML = `<div class="card"><div class="card-h"><h2>Stock log</h2><span class="muted" style="margin-left:auto">Append-only. Nothing here is ever edited or deleted.</span></div>
+  view().innerHTML = `<div class="card"><div class="card-h"><h2>Stock log</h2><span class="badge">Latest ${rows.length}</span><span class="muted" style="margin-left:auto">Append-only. Nothing here is ever edited or deleted.</span></div>
     <table><tr><th>When</th><th>Medicine</th><th>Batch</th><th>Reason</th><th class="num">Change</th></tr>
     ${rows.map((r) => `<tr><td class="muted">${when(r.created_at)}</td><td><b>${esc(r.brand)}</b></td><td class="muted">${esc(r.batch_no)}</td>
       <td><span class="badge ${r.reason === "given" ? "blue" : "brand"}">${esc(r.reason)}${r.visit_id ? ` · visit ${r.visit_id}` : ""}</span></td>
@@ -1440,7 +1504,7 @@ async function schedulePage() {
     <div class="sched-side">
       <div class="card">${miniMonth(C)}</div>
       <div class="card"><div class="card-h"><h2>${sameDay(C.day, now) ? "Today" : C.day.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}</h2>
-        <span class="badge">${dayList.filter((b) => b.status !== "cancelled").length}</span></div>
+        <span class="badge">${dayList.length}</span></div>
         ${dayList.length ? dayList.map((b) => `<div class="item click" data-book="${b.id}">${avatar(b.name || b.phone, "sm")}
           <div class="t"><b>${esc(b.name || b.phone)}</b><span class="muted">${esc(b.reason || KIND[b.kind][0])}</span></div><span class="spacer"></span>
           <div style="text-align:right"><b style="font-size:13px">${gtime(new Date(b.starts_at))}</b><div>${statusBadge(b.status)}</div></div></div>`).join("") : empty("calendar", "No appointments.")}

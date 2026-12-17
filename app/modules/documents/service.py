@@ -8,6 +8,7 @@ import sqlite3
 import time
 from datetime import UTC, date, datetime, timedelta
 
+from app import config
 from app.modules.auth import interfaces as auth
 from app.tenant import cid
 
@@ -62,12 +63,15 @@ def render(conn: sqlite3.Connection, v: dict, for_patient: bool = False) -> str:
     e = html.escape
     c = _clinic(conn)
     p = v["patient"]
-    when = (v.get("approved_at") or v.get("created_at") or "")[:10]
+    day = config.ist_date(v.get("approved_at") or v.get("created_at"))
+    when = day.isoformat() if day else ""
     rows = []
     for n, i in enumerate(v["items"], start=1):
         if not i.get("brand"):
             continue
-        qty = i.get("qty_given") or i.get("qty") or ""
+        # What was handed over, once packed (0 when none was in stock); before that, prescribed.
+        given = i.get("qty_given")
+        qty = given if given is not None else (i.get("qty") or "")
         if qty and i.get("form") == "syrup":
             qty = f"{qty} bottle"
         per = f"{i['amount']:g} {i['unit']} · " if i.get("amount") and i.get("unit") == "ml" else ""

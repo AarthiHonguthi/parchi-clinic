@@ -211,9 +211,9 @@ def get_visit(visit_id: int):
     return _run(run, visit_id)
 
 
-@router.post("/visits/{visit_id}/start", dependencies=[Depends(own)])
-def start(visit_id: int):
-    return _run(service.start, visit_id)
+@router.post("/visits/{visit_id}/start")
+def start(visit_id: int, staff: Annotated[dict, Depends(own)]):
+    return _run(service.start, visit_id, staff["id"])
 
 
 @router.post("/visits/{visit_id}/lines", dependencies=[Depends(own)])

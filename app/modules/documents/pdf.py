@@ -6,6 +6,8 @@ Roman Hinglish, which fits.
 
 from fpdf import FPDF
 
+from app import config
+
 NAVY = (24, 56, 71)
 BLUE = (33, 111, 179)
 MUTED = (95, 115, 133)
@@ -55,7 +57,8 @@ def build(clinic: dict, v: dict) -> bytes:
     pdf.cell(120, 7, _t(f"{p.get('name') or 'Patient'}{'  (' + who + ')' if who else ''}"))
     pdf.set_font("Helvetica", "", 10)
     pdf.set_text_color(*MUTED)
-    when = (v.get("approved_at") or v.get("created_at") or "")[:10]
+    day = config.ist_date(v.get("approved_at") or v.get("created_at"))
+    when = day.isoformat() if day else ""
     pdf.cell(0, 7, _t(f"Date: {when}"), align="R", new_x="LMARGIN", new_y="NEXT")
     pdf.cell(0, 6, _t(f"Phone: {p.get('phone') or ''}"), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
@@ -95,7 +98,8 @@ def build(clinic: dict, v: dict) -> bytes:
     pdf.set_font("Helvetica", "", 10)
     items = [i for i in v["items"] if i.get("brand")]
     for n, i in enumerate(items, start=1):
-        qty = i.get("qty_given") or i.get("qty") or ""
+        given = i.get("qty_given")
+        qty = given if given is not None else (i.get("qty") or "")
         if qty and i.get("form") == "syrup":
             qty = f"{qty} bottle"
         row = (

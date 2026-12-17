@@ -202,7 +202,8 @@ def _low(conn: sqlite3.Connection) -> list[dict]:
 def summary(conn: sqlite3.Connection) -> dict:
     meds = shelf.medicines(conn)
     rows = conn.execute(
-        "SELECT * FROM bill WHERE clinic_id = ? AND date(created_at) = date('now')"
+        "SELECT * FROM bill WHERE clinic_id = ?"
+        " AND date(created_at, '+330 minutes') = date('now', '+330 minutes')"
         " ORDER BY id DESC",
         (cid(),),
     ).fetchall()

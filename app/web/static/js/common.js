@@ -11,7 +11,8 @@ const avatar = (name, cls = "") => `<span class="avatar ${cls}" style="backgroun
 const when = (ts) => {
   if (!ts) return "";
   const d = new Date(ts.replace(" ", "T") + "Z");
-  const days = Math.floor((Date.now() - d) / 86400000);
+  const midnight = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((midnight(new Date()) - midnight(d)) / 86400000);
   const time = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
   return days <= 0 ? `Today, ${time}` : days === 1 ? "Yesterday" : `${days} days ago`;
 };
@@ -42,6 +43,7 @@ const ICONS = {
   play: '<path d="M7 4v16l13-8z" fill="currentColor"/>',
   phone: '<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/>',
   history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5M12 3v12"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   volume: '<path d="M11 5 6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
   shelf: '<path d="M3 3h18v5H3zM5 8v13h14V8M10 13h4"/>',

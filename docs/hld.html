@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<!-- Source of docs/hld.png. Re-render: Chrome --headless=new --hide-scrollbars --window-size=3200,2000 --screenshot=docs/hld.png file://.../docs/hld.html -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Parchi Clinic · High-level design</title>
+<style>
+  :root {
+    --ink: #13293d; --muted: #4a5a6a; --blue: #2a6db5; --line: #c9d6e3; --navy: #17324a;
+    --red: #c0392b; --green: #138a52; --amber: #a86b00; --bg: #f5f8fb;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 3200px; height: 2000px; background: var(--bg); color: var(--ink); position: relative; overflow: hidden;
+    font-family: Inter, -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+  .abs { position: absolute; }
+  h1 { position: absolute; left: 80px; top: 44px; font-size: 64px; font-weight: 800; letter-spacing: -0.5px; }
+  .sub { position: absolute; left: 80px; top: 132px; font-size: 29px; color: var(--muted); }
+  .label { position: absolute; font-size: 24px; font-weight: 700; letter-spacing: 3px; color: var(--blue); text-transform: uppercase; }
+  .box { position: absolute; background: #fff; border: 2px solid var(--line); border-radius: 16px; padding: 18px 24px; }
+  .box b { display: block; font-size: 33px; font-weight: 700; margin-bottom: 6px; }
+  .box span { display: block; font-size: 25px; color: var(--muted); line-height: 1.38; }
+  .box .fb { color: var(--red); }
+  .ext { padding: 12px 22px; } .ext b { font-size: 30px; margin-bottom: 2px; } .ext span { font-size: 23px; line-height: 1.32; }
+  .dark { background: var(--navy); border-color: var(--navy); color: #fff; }
+  .dark b { color: #fff; } .dark span { color: #d6e2ee; }
+  .green { background: #eef8f1; border-color: #a9d8bb; }
+  .amber { background: #fff8e6; border-color: #f0cf7a; }
+  .amber b { color: var(--amber); }
+  .pink { background: #fdeeee; border-color: #f0b4b4; border-style: dashed; }
+  .mod { padding: 14px 20px; border-radius: 14px; }
+  .mod b { font-size: 29px; margin-bottom: 2px; }
+  .mod span { font-size: 22px; line-height: 1.32; }
+  .container { position: absolute; left: 960px; top: 215px; width: 1420px; height: 1730px; border: 3px dashed #8db4dc;
+    border-radius: 28px; background: #eef4fa; }
+  .pill { display: inline-block; font-size: 22px; padding: 6px 16px; border-radius: 10px; border: 2px solid var(--line); background: #fff; margin-right: 8px; }
+  .steps { font-size: 25px; color: var(--ink); line-height: 1.5; }
+  .steps div { padding-left: 34px; text-indent: -34px; margin-bottom: 6px; }
+  .steps i { font-style: normal; color: var(--blue); font-weight: 700; }
+  .note { position: absolute; font-size: 24px; color: var(--muted); line-height: 1.4; }
+  svg { position: absolute; left: 0; top: 0; }
+  .new { display: inline-block; font-size: 17px; font-weight: 700; color: #fff; background: var(--green); border-radius: 6px;
+    padding: 1px 8px; margin-left: 8px; vertical-align: 4px; letter-spacing: 0.5px; }
+</style>
+</head>
+<body>
+<h1>Parchi Clinic · High-level design</h1>
+<div class="sub">One Docker container: FastAPI + three async workers + SQLite on a volume. <b style="color:var(--ink)">AI understands, code decides, the doctor approves.</b> Every vendor sits behind an adapter with timeout, retry and a fallback.</div>
+
+<!-- ============ CLIENTS ============ -->
+<div class="label" style="left:80px;top:232px">Clients · each hospital its own</div>
+<div class="box" style="left:80px;top:272px;width:440px;height:178px"><b>Compounder</b><span>register (phone + name) · consent · queue · reminders · follow-ups · referrals</span></div>
+<div class="box" style="left:80px;top:466px;width:440px;height:150px"><b>Doctor</b><span>mic · draft · approve · patient history · schedule</span></div>
+<div class="box" style="left:80px;top:632px;width:440px;height:150px"><b>Pharmacist</b><span>pack · Given · bill · receive stock · shelf</span></div>
+<div class="note" style="left:80px;top:806px;width:460px">Browser, vanilla JS, no build step.<br>Hospital ID (HSP-…) + staff IDs (DR-…), sessions. Offline queue for actions.</div>
+
+<div class="box" style="left:600px;top:420px;width:300px;height:240px"><b>Public URL</b><span>HTTPS tunnel<br>(Cloudflare) or host, port 8000<br>PUBLIC_URL</span></div>
+
+<!-- Patient phone -->
+<div class="box green" style="left:80px;top:1380px;width:780px;height:400px">
+  <b style="color:var(--green)">Patient phone</b>
+  <span><b style="display:inline;font-size:25px;color:var(--ink)">WhatsApp:</b> parchi PDF (this visit) + voice note in Hindi / Telugu / English + <b style="display:inline;font-size:25px;color:var(--ink)">history link</b> (every visit, always current)</span>
+  <span style="margin-top:10px"><b style="display:inline;font-size:25px;color:var(--ink)">Saathi call</b> at each dose time: "Kamla ji, dawai li?" → haan / nahi, by voice or keypad</span>
+  <span style="margin-top:10px"><b style="display:inline;font-size:25px;color:var(--ink)">Check-in</b> after the course: "Ab kaisa lag raha hai?" → free follow-up if not better</span>
+  <span style="margin-top:10px">Another doctor? Show the history link, or the clinic shares a referral summary with consent.</span>
+</div>
+
+<!-- ============ CONTAINER ============ -->
+<div class="container"></div>
+<div class="label" style="left:1000px;top:240px">Docker container · docker compose up · starts with zero keys</div>
+
+<div class="box dark" style="left:1000px;top:285px;width:1340px;height:150px">
+  <b>API layer · FastAPI (uvicorn)</b>
+  <span>require(role) on every staff route · signed, expiring links: /p parchi · /a slip · /s summary · /r referral · /h history</span>
+  <span>webhooks: WhatsApp (Meta signature) · Twilio /api/voice/* (Twilio signature) · /api/health shows missing keys</span>
+</div>
+
+<div class="label" style="left:1000px;top:462px">Domain modules · talk only through interfaces.py</div>
+<!-- row 1 -->
+<div class="box mod" style="left:1000px;top:502px;width:320px;height:118px"><b>visits</b><span>queue · draft → approve<br><span style="display:inline;color:var(--red)">409 unless all green</span></span></div>
+<div class="box mod" style="left:1340px;top:502px;width:320px;height:118px"><b>extraction</b><span>speakers, items as heard<br>LLM or rule parser</span></div>
+<div class="box mod green" style="left:1680px;top:502px;width:320px;height:118px"><b>shelf matcher</b><span>fuzzy + phonetic, own shelf<br>green / yellow / red</span></div>
+<div class="box mod green" style="left:2020px;top:502px;width:320px;height:118px"><b>stock</b><span>append-only ledger · FIFO<br>Given idempotent · receive</span></div>
+<!-- row 2 -->
+<div class="box mod" style="left:1000px;top:636px;width:320px;height:118px"><b>messaging</b><span>fixed templates only<br>→ outbox row</span></div>
+<div class="box mod" style="left:1340px;top:636px;width:320px;height:118px"><b>documents</b><span>parchi PDF · slip<br>history page /h</span></div>
+<div class="box mod" style="left:1680px;top:636px;width:320px;height:118px"><b>reminders <i class="new">NEW</i></b><span>call or WhatsApp per dose<br>dose_event ledger</span></div>
+<div class="box mod" style="left:2020px;top:636px;width:320px;height:118px"><b>followups</b><span>check-in after course<br>free follow-up booking</span></div>
+<!-- row 3 -->
+<div class="box mod" style="left:1000px;top:770px;width:320px;height:118px"><b>referrals <i class="new">NEW</i></b><span>consent → summary link<br>to another hospital</span></div>
+<div class="box mod" style="left:1340px;top:770px;width:320px;height:118px"><b>schedule <i class="new">NEW</i></b><span>appointments · tokens<br>per doctor per day</span></div>
+<div class="box mod" style="left:1680px;top:770px;width:320px;height:118px"><b>inbox</b><span>WhatsApp replies<br>signature checked</span></div>
+<div class="box mod" style="left:2020px;top:770px;width:320px;height:118px"><b>auth</b><span>hospitals · staff IDs<br>roles · sessions</span></div>
+
+<div class="box amber" style="left:1000px;top:930px;width:1340px;height:170px">
+  <b>Async workers (same process)</b>
+  <span><b style="display:inline;font-size:25px;color:var(--ink)">outbox</b> every 5 s: claim → send → retry with backoff · dedupe_key · steps: PDF → voice note → history link</span>
+  <span><b style="display:inline;font-size:25px;color:var(--ink)">reminders</b> every 5 s: ring at dose time, one retry, else WhatsApp · <b style="display:inline;font-size:25px;color:var(--ink)">check-ins</b> every 60 s</span>
+</div>
+
+<div class="box dark" style="left:1000px;top:1140px;width:1340px;height:130px">
+  <b>providers/ · the only code that calls vendors</b>
+  <span>sarvam · groq · speech · tts · twilio · whatsapp — per-call timeout · retry budget · daily caps · fallback</span>
+</div>
+
+<!-- DATA -->
+<div class="box" style="left:1000px;top:1310px;width:1340px;height:600px;border-radius:22px"></div>
+<div class="label" style="left:1036px;top:1336px">Data · Docker volume /data</div>
+<svg width="3200" height="2000" style="pointer-events:none">
+  <!-- cylinder -->
+  <g stroke="#2a6db5" stroke-width="3" fill="#dceaf7">
+    <path d="M1040 1420 v390 a250 46 0 0 0 500 0 v-390" fill="#e9f2fb"/>
+    <ellipse cx="1290" cy="1420" rx="250" ry="46"/>
+  </g>
+</svg>
+<div class="abs" style="left:1040px;top:1478px;width:500px;text-align:center">
+  <div style="font-size:33px;font-weight:700;margin-bottom:8px">SQLite (WAL)</div>
+  <div style="font-size:22px;color:var(--muted);line-height:1.42">
+    patient (phone + name) · consent<br>
+    visit · rx_item · ai_draft · draft_edit<br>
+    medicine · batch · bill<br>
+    <b style="color:var(--green)">stock_movement · dose_event (ledgers)</b><br>
+    reminder · call_attempt · appointment<br>
+    referral · outbox · messages · audit<br>
+    clinic_id on every row · UTC · 14 migrations
+  </div>
+</div>
+
+<div class="abs" style="left:1620px;top:1400px;width:680px">
+  <div style="font-size:31px;font-weight:700;margin-bottom:14px">Outbox (queue table)</div>
+  <div style="background:#fff8e6;border:2px solid #f0cf7a;border-radius:14px;padding:14px 16px">
+    <span class="pill">pending</span><span class="pill">sending</span><span class="pill" style="border-color:#a9d8bb">sent</span><span class="pill" style="border-color:#f0b4b4">failed</span>
+  </div>
+  <div style="font-size:23px;color:var(--muted);margin-top:10px;line-height:1.4">same SQLite file, written in the same transaction as the state change, so a message is never lost or sent twice</div>
+</div>
+<div class="box pink" style="left:1620px;top:1640px;width:680px;height:110px"><b style="font-size:29px">Audio (temporary)</b><span>deleted right after speech-to-text; transcript kept</span></div>
+<div class="note" style="left:1040px;top:1868px;width:1280px;font-size:22px">"Given" = one BEGIN IMMEDIATE transaction: oldest expiry first, request_id unique, ledger + bill + outbox together.</div>
+
+<!-- ============ EXTERNAL ============ -->
+<div class="label" style="left:2440px;top:232px">External · free tier only</div>
+<div class="box ext" style="left:2440px;top:272px;width:680px;height:128px"><b>Sarvam saaras:v4 <i class="new">NEW</i></b><span>speech-to-text, Indian languages, first choice</span><span class="fb">past daily cap / down → Groq Whisper</span></div>
+<div class="box ext" style="left:2440px;top:414px;width:680px;height:128px"><b>Groq Whisper</b><span>speech-to-text fallback, whole-recording pass</span><span class="fb">no key → browser speech</span></div>
+<div class="box ext" style="left:2440px;top:556px;width:680px;height:128px"><b>Groq LLM (extraction)</b><span>speaker labels, medicines as heard (JSON)</span><span class="fb">down / no key → rule-based parser</span></div>
+<div class="box ext" style="left:2440px;top:698px;width:680px;height:128px"><b>Sarvam Bulbul v3 <i class="new">NEW</i></b><span>Saathi's Hindi voice on reminder calls</span><span class="fb">past daily cap → free Edge voice</span></div>
+<div class="box ext" style="left:2440px;top:840px;width:680px;height:128px"><b>Edge neural TTS</b><span>patient voice note MP3, no key</span><span class="fb">down → voice note sent as text</span></div>
+<div class="box ext" style="left:2440px;top:982px;width:680px;height:128px"><b>Twilio Voice <i class="new">NEW</i></b><span>Saathi calls, &lt;Gather&gt; speech or keypad (free trial)</span><span class="fb">no key → in-browser call on /phone</span></div>
+<div class="box ext" style="left:2440px;top:1124px;width:680px;height:128px"><b>Meta WhatsApp Cloud API</b><span>PDF + audio + links, replies come back</span><span class="fb">no key → in-app /phone, retries</span></div>
+
+<div class="box" style="left:2440px;top:1300px;width:680px;height:610px">
+  <b style="margin-bottom:12px">Path of one visit</b>
+  <div class="steps">
+    <div><i>1</i>&nbsp; register phone + name, consent stored</div>
+    <div><i>2</i>&nbsp; Sarvam → transcript (audio deleted)</div>
+    <div><i>3</i>&nbsp; LLM → speakers + names as heard</div>
+    <div><i>4</i>&nbsp; shelf matcher + dose parser → green / yellow / red</div>
+    <div><i>5</i>&nbsp; doctor fixes, approves (409 if unsure)</div>
+    <div><i>6</i>&nbsp; WhatsApp: PDF + voice note + history link</div>
+    <div><i>7</i>&nbsp; pharmacist Given: ledger + bill, one transaction</div>
+    <div><i>8</i>&nbsp; Saathi at each dose → dose_event</div>
+    <div><i>9</i>&nbsp; next visit / any doctor: full history</div>
+  </div>
+  <div style="font-size:26px;font-weight:700;color:var(--blue);margin-top:14px">AI only in steps 2–3. The rest is code.</div>
+</div>
+
+<!-- ============ ARROWS ============ -->
+<svg width="3200" height="2000">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#4a5a6a"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#138a52"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2a6db5"/></marker>
+    <marker id="y" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#a86b00"/></marker>
+  </defs>
+  <g fill="none" stroke="#4a5a6a" stroke-width="3">
+    <!-- clients bracket → public URL → API -->
+    <path d="M520 361 H550 V707 H520 M520 541 H550 M550 540 H592" marker-end="url(#a)"/>
+    <path d="M900 520 L992 360" marker-end="url(#a)"/>
+    <!-- modules → workers → providers -->
+    <path d="M1670 890 V922" marker-end="url(#a)"/>
+    <path d="M1670 1100 V1132" marker-end="url(#a)"/>
+    <!-- providers → external bus -->
+    <path d="M2340 1205 H2395 V336 M2395 336 H2432 M2395 478 H2432 M2395 620 H2432 M2395 762 H2432 M2395 904 H2432 M2395 1046 H2432 M2395 1188 H2432"/>
+    <path d="M2395 336 H2432" marker-end="url(#a)"/><path d="M2395 478 H2432" marker-end="url(#a)"/>
+    <path d="M2395 620 H2432" marker-end="url(#a)"/><path d="M2395 762 H2432" marker-end="url(#a)"/>
+    <path d="M2395 904 H2432" marker-end="url(#a)"/><path d="M2395 1046 H2432" marker-end="url(#a)"/>
+    <path d="M2395 1188 H2432" marker-end="url(#a)"/>
+  </g>
+  <!-- workers → outbox -->
+  <path d="M2340 1015 H2365 V1480 H2310" fill="none" stroke="#a86b00" stroke-width="3" marker-end="url(#y)"/>
+  <!-- modules read/write DB -->
+  <path d="M1000 700 H980 V1600 H1030" fill="none" stroke="#2a6db5" stroke-width="3" marker-end="url(#b)"/>
+  <text x="972" y="1180" font-size="22" fill="#2a6db5" transform="rotate(-90 972 1180)" text-anchor="middle" font-family="Inter, -apple-system, sans-serif">read / write</text>
+  <!-- signed webhooks back -->
+  <path d="M2440 1230 C2400 1270 2380 1268 2350 1262" fill="none" stroke="#2a6db5" stroke-width="3" stroke-dasharray="10 8"/>
+  <path d="M2440 1060 C2420 1000 2420 430 2348 400" fill="none" stroke="#2a6db5" stroke-width="3" stroke-dasharray="10 8" marker-end="url(#b)"/>
+  <text x="2560" y="1282" font-size="21" fill="#2a6db5" font-family="Inter, -apple-system, sans-serif">← replies · call answers · delivery status (signed webhooks)</text>
+  <!-- to the patient -->
+  <path d="M3120 1188 H3160 V1960 H470 V1808" fill="none" stroke="#138a52" stroke-width="3.5" marker-end="url(#g)"/>
+  <path d="M3120 1046 H3175 V1975 H300 V1808" fill="none" stroke="#138a52" stroke-width="3.5" stroke-dasharray="12 8" marker-end="url(#g)"/>
+  <text x="500" y="1830" font-size="23" font-weight="700" fill="#138a52" font-family="Inter, -apple-system, sans-serif"><tspan x="500" dy="0">← WhatsApp (solid) and</tspan><tspan x="500" dy="30">Saathi calls (dashed)</tspan><tspan x="500" dy="30">reach the patient</tspan></text>
+</svg>
+</body>
+</html>

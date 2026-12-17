@@ -308,12 +308,17 @@ def _require(v: dict, *states: str) -> None:
         raise VisitError(f"Visit is {v['state']}, expected {' or '.join(states)}", 409)
 
 
-def start(conn: sqlite3.Connection, visit_id: int) -> dict:
+def start(conn: sqlite3.Connection, visit_id: int, doctor_id: int | None = None) -> dict:
+    """Start (or resume) the consultation. A visit nobody was assigned to becomes the starting
+    doctor's, so it leaves the other doctors' queues and counts."""
     v = visit(conn, visit_id)
     _require(v, "queued", "recording", "draft")
     if not v["patient"]["consent_at"]:
         raise VisitError("No recording without consent", 403)
-    conn.execute("UPDATE visit SET state = 'recording' WHERE id = ?", (visit_id,))
+    conn.execute(
+        "UPDATE visit SET state = 'recording', doctor_id = COALESCE(doctor_id, ?) WHERE id = ?",
+        (doctor_id, visit_id),
+    )
     return visit(conn, visit_id)
 
 
@@ -701,7 +706,8 @@ def approve(
     checkin: bool = True,
     closing_note: str | None = None,
 ) -> dict:
-    """Approve a draft. The doctor decides; yellow and red rows do not block approval.
+    """The safety gate. Enforced here on the server, not by hiding a button: every row must be
+    green (on this clinic's shelf, in stock, dose and days filled) before anything goes out.
 
     The doctor also chooses what the patient gets: the parchi on WhatsApp, a check-in after the
     course, and an optional closing note the doctor writes (never the AI)."""
@@ -711,6 +717,10 @@ def approve(
     _require(v, "draft")
     if not v["items"]:
         raise VisitError("Nothing to approve", 409)
+    blocked = [i for i in v["items"] if i["status"] != "green"]
+    if blocked:
+        names = ", ".join(i["brand"] or i["heard"] or "?" for i in blocked)
+        raise VisitError(f"Fix the yellow and red rows first: {names}", 409)
     with transaction(conn):
         for n, it in enumerate(v["items"], start=1):
             conn.execute("UPDATE rx_item SET packet_no = ? WHERE id = ?", (n, it["id"]))
@@ -784,28 +794,41 @@ def link_followup(conn: sqlite3.Connection, visit_id: int, parent_visit_id: int)
 
 
 def stats(conn: sqlite3.Connection, doctor_id: int | None = None) -> dict:
-    """Clinic counts. For a doctor, the queue counts cover their own and unassigned visits."""
+    """Clinic counts. For a doctor, the queue counts cover their own and unassigned visits, and
+    "done today" and drug-name accuracy cover only their own. "Today" is the India day."""
 
     def one(sql: str, *args) -> int:
         return conn.execute(sql, args).fetchone()[0]
 
     c = cid()
-    drafted = one(
-        """SELECT COUNT(*) FROM rx_item r JOIN visit v ON v.id = r.visit_id
-           WHERE v.clinic_id = ? AND v.id IN (SELECT visit_id FROM ai_draft)
-             AND v.state IN ('approved', 'given')""",
-        c,
-    )
-    # Picking an option on a yellow row is a confirmation; only replacing the AI's pick counts.
-    changed = one(
-        """SELECT COUNT(DISTINCT e.rx_item_id) FROM draft_edit e
-           JOIN visit v ON v.id = e.visit_id
-           WHERE v.clinic_id = ?
-             AND ((e.field = 'medicine' AND e.before IS NOT NULL) OR e.field = 'removed')""",
-        c,
-    )
-    rate = round(100 * changed / (drafted + changed), 1) if drafted + changed else None
     mine = (c, doctor_id, doctor_id)
+    # Drug-name accuracy, over approved visits the AI drafted (this doctor's, for a doctor):
+    # every medicine the AI drafted, and how many of those the doctor replaced or removed.
+    # Picking an option on a yellow row is a confirmation, not a correction. Rows the doctor
+    # added by hand were never the AI's guess, so they are left out of both numbers.
+    vids = [
+        r[0]
+        for r in conn.execute(
+            """SELECT v.id FROM visit v WHERE v.clinic_id = ? AND (? IS NULL OR v.doctor_id = ?)
+               AND v.state IN ('approved', 'given') AND v.id IN (SELECT visit_id FROM ai_draft)""",
+            mine,
+        )
+    ]
+    items: set[int] = set()
+    added: set[int] = set()
+    fixed: set[int] = set()
+    for vid in vids:
+        items |= {r[0] for r in conn.execute("SELECT id FROM rx_item WHERE visit_id = ?", (vid,))}
+        for e in conn.execute(
+            "SELECT rx_item_id, field, before FROM draft_edit WHERE visit_id = ?", (vid,)
+        ):
+            if e["field"] == "added":
+                added.add(e["rx_item_id"])
+            elif e["field"] == "removed" or (e["field"] == "medicine" and e["before"]):
+                fixed.add(e["rx_item_id"])
+    changed = len(fixed - added)
+    drafted = len(items - added - fixed) + changed
+    rate = round(100 * changed / drafted, 1) if drafted else None
     return {
         "waiting": one(
             "SELECT COUNT(*) FROM visit WHERE clinic_id = ? AND state = 'queued' "
@@ -817,16 +840,21 @@ def stats(conn: sqlite3.Connection, doctor_id: int | None = None) -> dict:
             "AND (? IS NULL OR doctor_id IS NULL OR doctor_id = ?)",
             *mine,
         ),
+        # "Today" is the India day: stored UTC + 5:30.
         "approved_today": one(
-            "SELECT COUNT(*) FROM visit WHERE clinic_id = ? AND date(approved_at) = date('now') "
-            "AND (? IS NULL OR doctor_id IS NULL OR doctor_id = ?)",
+            "SELECT COUNT(*) FROM visit WHERE clinic_id = ? "
+            "AND date(approved_at, '+330 minutes') = date('now', '+330 minutes') "
+            "AND (? IS NULL OR doctor_id = ?)",
             *mine,
         ),
         "given_today": one(
-            "SELECT COUNT(*) FROM visit WHERE clinic_id = ? AND date(given_at) = date('now')", c
+            "SELECT COUNT(*) FROM visit WHERE clinic_id = ? "
+            "AND date(given_at, '+330 minutes') = date('now', '+330 minutes')",
+            c,
         ),
         "registered_today": one(
-            "SELECT COUNT(*) FROM patient WHERE clinic_id = ? AND date(created_at) = date('now')",
+            "SELECT COUNT(*) FROM patient WHERE clinic_id = ? "
+            "AND date(created_at, '+330 minutes') = date('now', '+330 minutes')",
             c,
         ),
         "patients": one("SELECT COUNT(*) FROM patient WHERE clinic_id = ?", c),
@@ -892,7 +920,8 @@ def patients_list(conn: sqlite3.Connection) -> list[dict]:
                   (SELECT v.complaints FROM visit v WHERE v.patient_id = p.id
                      AND v.state IN ('approved', 'given')
                      ORDER BY COALESCE(v.approved_at, v.created_at) DESC LIMIT 1) AS last_complaint
-           FROM patient p WHERE p.clinic_id = ? ORDER BY last_visit DESC, p.name""",
+           FROM patient p WHERE p.clinic_id = ?
+           ORDER BY MAX(COALESCE(last_visit, ''), p.created_at) DESC, p.id DESC""",
         (cid(),),
     ).fetchall()
     return [dict(r) for r in rows]

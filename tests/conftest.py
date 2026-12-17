@@ -12,7 +12,7 @@ ROLE_FOR = [
         r"^/api/patients/register|^/api/doctors/suggest|^/api/patients/\d+/(consent|queue)$|^/api/speech/phone",
         "compounder",
     ),
-    (r"^/api/pharmacy/|^/api/shelf/ledger", "pharmacist"),
+    (r"^/api/pharmacy/|^/api/shelf/ledger|^/api/shelf/medicines/\d+/batches", "pharmacist"),
     (r"^/api/schedule", "compounder"),
     (r"^/api/followups|^/api/checkins/\d+/send-now|^/api/referrals/\d+/consent", "compounder"),
 ]

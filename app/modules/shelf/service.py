@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from datetime import date
 
 from app import config
 from app.db import transaction
@@ -8,7 +9,8 @@ from app.tenant import cid
 
 
 def _today() -> str:
-    return config.today().isoformat()
+    # A batch expiring 31 Dec is expired from 1 Jan in India, not from 05:30 IST.
+    return config.today_ist().isoformat()
 
 
 def stock_by_medicine(conn: sqlite3.Connection) -> dict[int, dict]:
@@ -125,3 +127,62 @@ def add_medicine(conn: sqlite3.Connection, brand: str, form: str, actor: str) ->
             ),
         )
     return next(m for m in medicines(conn) if m["id"] == mid)
+
+
+MAX_RECEIVE = 10000  # units in one delivery; a typo guard, not a business rule
+
+
+def receive_batch(
+    conn: sqlite3.Connection, medicine_id: int, batch_no: str, expiry: str, qty: int, actor: str
+) -> dict:
+    """A delivery arrives: a new batch with its expiry, and one +qty row in the append-only
+    stock ledger (rule 4). The same batch number again adds to that batch."""
+    batch_no = " ".join(batch_no.split()).upper()
+    if not 1 <= len(batch_no) <= 30:
+        raise ShelfError("Write the batch number from the box", 422)
+    try:
+        exp = date.fromisoformat(expiry)
+    except ValueError as exc:
+        raise ShelfError("Expiry must look like 2027-06-30", 422) from exc
+    if exp.isoformat() < _today():
+        raise ShelfError("This batch has already expired. Do not put it on the shelf.", 422)
+    if not 1 <= qty <= MAX_RECEIVE:
+        raise ShelfError(f"Quantity must be 1 to {MAX_RECEIVE}", 422)
+    med = conn.execute(
+        "SELECT brand FROM medicine WHERE id = ? AND clinic_id = ?", (medicine_id, cid())
+    ).fetchone()
+    if not med:
+        raise ShelfError("No such medicine on this shelf", 404)
+    with transaction(conn):
+        row = conn.execute(
+            "SELECT id, expiry FROM batch WHERE clinic_id = ? AND medicine_id = ? AND batch_no = ?",
+            (cid(), medicine_id, batch_no),
+        ).fetchone()
+        if row and row["expiry"] != exp.isoformat():
+            raise ShelfError(
+                f"Batch {batch_no} is already on the shelf with expiry {row['expiry']}", 409
+            )
+        bid = (
+            row["id"]
+            if row
+            else conn.execute(
+                "INSERT INTO batch (clinic_id, medicine_id, batch_no, expiry) VALUES (?,?,?,?)",
+                (cid(), medicine_id, batch_no, exp.isoformat()),
+            ).lastrowid
+        )
+        conn.execute(
+            "INSERT INTO stock_movement (clinic_id, batch_id, delta, reason)"
+            " VALUES (?, ?, ?, 'received')",
+            (cid(), bid, qty),
+        )
+        conn.execute(
+            """INSERT INTO audit (clinic_id, actor, action, entity, after)
+               VALUES (?, ?, 'receive_batch', ?, ?)""",
+            (
+                cid(),
+                actor,
+                f"batch:{bid}",
+                json.dumps({"medicine": med["brand"], "batch": batch_no, "qty": qty}),
+            ),
+        )
+    return next(m for m in medicines(conn) if m["id"] == medicine_id)

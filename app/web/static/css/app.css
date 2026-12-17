@@ -660,3 +660,9 @@ input::placeholder, textarea::placeholder { color: #a3adba; opacity: 1; font-sty
 .card-h .search-box { margin-left: auto; }
 .card-h .search-box input { width: 220px; padding-top: 7px; padding-bottom: 7px; }
 .card-h .search-box svg { top: 9px; }
+
+/* Mic screen: the mic is the one big action; language and file upload sit quietly underneath. */
+.listen #r-end[hidden] { display: none; }
+.listen-foot { display: flex; gap: 10px; justify-content: center; align-items: center; margin: 26px auto 0; padding-top: 18px; border-top: 1px solid var(--line); max-width: 420px; }
+.listen-foot select, .listen-foot .dd { flex: 0 0 170px; width: 170px; }
+.listen-foot .btn { margin: 0; cursor: pointer; white-space: nowrap; flex: 0 0 auto; }

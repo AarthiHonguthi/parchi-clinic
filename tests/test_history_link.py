@@ -125,7 +125,7 @@ def test_a_medicine_given_again_is_listed_once_as_last_prescribed(client):
         client, phone="9876533307", said="Dolo 650 subah khane ke baad paanch din"
     )
     _pid, second = approved_visit(
-        client, phone="9876533307", said="Dolo 650 raat khane ke baad das din"
+        client, phone="9876533307", said="Dolo 650 subah shaam khane ke baad das din"
     )
     url = client.get(f"/api/patients/{pid}/history-link").json()["url"]
     now = client.get(url).text.split("Medicines now")[1].split("All visits")[0]

@@ -821,7 +821,10 @@ def live(conn: sqlite3.Connection) -> list[dict]:
                 "patient_id": r["patient_id"],
                 "name": p["name"],
                 "phone": p["phone"],
-                "mode": p["reminder_mode"],
+                # How this reminder went: a call if one was placed, else the WhatsApp message.
+                "mode": ("both" if p["reminder_mode"] == "both" else "call")
+                if calls
+                else "whatsapp",
                 "slot": r["slot"],
                 "due_at": r["due_at"],
                 "status": r["status"],
